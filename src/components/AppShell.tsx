@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { directionFor, rootPath, titleFor, type NavDirection } from "@/lib/navigation";
 import { rememberRoute } from "@/lib/client/history";
@@ -18,10 +18,20 @@ interface ExitState {
   scrollTop: number;
 }
 
-const NavDirectionContext = createContext<NavDirection>("none");
+export interface NavTransition {
+  dir: NavDirection;
+  /** Increments once per committed route change. */
+  id: number;
+}
+
+const NavDirectionContext = createContext<NavTransition>({ dir: "none", id: 0 });
+
+export function useNavTransition(): NavTransition {
+  return useContext(NavDirectionContext);
+}
 
 export function useNavDirection(): NavDirection {
-  return useContext(NavDirectionContext);
+  return useContext(NavDirectionContext).dir;
 }
 
 const EXIT_DURATION: Record<NavDirection, number> = { push: 340, pop: 300, fade: 220, none: 0 };
@@ -33,45 +43,52 @@ const EXIT_DURATION: Record<NavDirection, number> = { push: 340, pop: 300, fade:
  */
 const GHOST_DELAY_MS = 120;
 
+interface NavState extends NavTransition {
+  /** The pathname this state was computed for. */
+  key: string | null;
+  exit: ExitState | null;
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
-  const prevPath = useRef<string | null>(null);
+  // Only ever written after a commit. Route changes render as interruptible
+  // transitions, so React can render with the new pathname, throw that render
+  // away and render again. Writing "previous path" during render made the
+  // retried render see no change (no animation), or made the still-current
+  // screen render against the abandoned path and slide out backwards.
+  const committedPath = useRef<string | null>(null);
+  const ghostWasShown = useRef(false);
   const { pending, pendingTarget } = useOptimisticNavigation();
   const viewRef = useRef<HTMLDivElement | null>(null);
-  const [exit, setExit] = useState<ExitState | null>(null);
-  const [direction, setDirection] = useState<NavDirection>("none");
+  const [nav, setNav] = useState<NavState>({ key: null, dir: "none", id: 0, exit: null });
   const [ghostPath, setGhostPath] = useState<string | null>(null);
 
-  let capturedExit: ExitState | null = null;
-  let capturedDir: NavDirection = "none";
-  const prev = prevPath.current;
-  prevPath.current = pathname;
-  if (prev !== null && prev !== pathname) {
-    capturedDir = directionFor(prev, pathname);
-    if (capturedDir !== "none") {
+  // Derived state, recomputed until it is committed: idempotent if a render is
+  // discarded, because nothing outside React state is written here.
+  const prev = committedPath.current;
+  if (prev !== null && prev !== pathname && nav.key !== pathname) {
+    // If the destination skeleton was already on screen, the user has already
+    // seen the move; sliding the old screen back in to animate it out again
+    // was the "flash back" glitch.
+    const dir = ghostWasShown.current ? "none" : directionFor(prev, pathname);
+    let exit: ExitState | null = null;
+    if (dir !== "none") {
+      // The DOM still shows the committed (old) screen during this render.
       const el = viewRef.current?.querySelector(".screen") as HTMLElement | null;
-      if (el) {
-        capturedExit = {
-          key: pathname,
-          dir: capturedDir,
-          html: el.innerHTML,
-          scrollTop: el.scrollTop
-        };
-      }
+      if (el) exit = { key: pathname, dir, html: el.innerHTML, scrollTop: el.scrollTop };
     }
+    setNav({ key: pathname, dir, id: nav.id + 1, exit });
   }
 
-  if (capturedExit && (exit === null || exit.key !== capturedExit.key)) {
-    setExit(capturedExit);
-  }
-  if (capturedDir !== direction) {
-    setDirection(capturedDir);
-  }
+  useLayoutEffect(() => {
+    committedPath.current = pathname;
+  }, [pathname]);
 
+  const exit = nav.exit;
   useEffect(() => {
     if (!exit) return;
-    const timer = setTimeout(() => setExit(null), EXIT_DURATION[exit.dir]);
+    const timer = setTimeout(() => setNav((current) => (current.exit === exit ? { ...current, exit: null } : current)), EXIT_DURATION[exit.dir]);
     return () => clearTimeout(timer);
   }, [exit]);
 
@@ -103,8 +120,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const showGhost =
     ghostPath !== null && rootPath(ghostPath) !== rootPath(pathname);
 
+  useLayoutEffect(() => {
+    ghostWasShown.current = showGhost;
+  }, [showGhost]);
+
+  const transition = useMemo<NavTransition>(() => ({ dir: nav.dir, id: nav.id }), [nav.dir, nav.id]);
+
   return (
-    <NavDirectionContext.Provider value={direction}>
+    <NavDirectionContext.Provider value={transition}>
       <div className={`shell ${isAdmin ? "shell--admin" : ""}`}>
         <NavProgress active={pending} />
         <span className="sr-only" role="status" aria-live="polite">
