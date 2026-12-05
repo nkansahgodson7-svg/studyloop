@@ -12,7 +12,9 @@ import AddSourceSheetContent from "@/components/notebook/AddSourceSheet";
 import ChatListPanel from "@/components/chat/ChatListPanel";
 import { NotebookMenuSheet } from "@/components/notebook/NotebookMenuSheet";
 import GenerateCardsSheetContent from "@/components/notebook/GenerateCardsSheet";
+import SourcePreviewSheetContent from "@/components/notebook/SourcePreviewSheet";
 import ExamListPanel from "@/components/quiz/ExamListPanel";
+import { sourceDisplay } from "@/lib/client/source-display";
 import { dueCount, loadNotebook, type NotebookBundle, type NotebookCard } from "@/lib/client/notebook-data";
 import { scorePercent } from "@/lib/quiz";
 import { authRedirectFor } from "@/lib/client/api";
@@ -28,18 +30,6 @@ type Tab = "overview" | "chat" | "cards" | "quiz";
  * bundle request. Track the load explicitly instead.
  */
 type LoadStatus = "loading" | "ready" | "missing" | "failed";
-
-function sourceTone(kind: string): string {
-  return kind === "pdf" ? "tone-butter" : kind === "youtube" ? "tone-sky" : "tone-sage";
-}
-
-function sourceGlyph(kind: string): string {
-  return kind === "pdf" ? "file" : kind === "youtube" ? "play" : "text";
-}
-
-function sourceLabel(kind: string): string {
-  return kind === "pdf" ? "PDF" : kind === "youtube" ? "YouTube" : "Note";
-}
 
 /**
  * Owns its busy state: the sheet keeps a snapshot of the node it was opened
@@ -92,6 +82,7 @@ function SourceRowView({
   onDelete: () => void;
 }) {
   const { toast } = useToast();
+  const { open } = useSheet();
   const [deleting, setDeleting] = useState(false);
 
   async function remove() {
@@ -115,23 +106,29 @@ function SourceRowView({
 
   return (
     <div className="row source-row">
-      <span className={`row__tile ${sourceTone(source.kind)}`}>
-        <Icon name={sourceGlyph(source.kind)} size={21} />
-      </span>
-      <span className="row__main">
-        <span className="row__title">{source.title}</span>
-        <span className="row__meta">
-          <span className="source-row__sub">
-            {sourceLabel(source.kind)}
-            {source.meta ? (
-              <>
-                <span className="dot" />
-                {source.meta}
-              </>
-            ) : null}
+      <button
+        className="source-row__open"
+        type="button"
+        onClick={() => open(<SourcePreviewSheetContent notebookId={notebookId} source={source} />)}
+      >
+        <span className={`row__tile ${sourceDisplay(source).tone}`}>
+          <Icon name={sourceDisplay(source).glyph} size={21} />
+        </span>
+        <span className="row__main">
+          <span className="row__title">{source.title}</span>
+          <span className="row__meta">
+            <span className="source-row__sub">
+              {sourceDisplay(source).label}
+              {source.meta ? (
+                <>
+                  <span className="dot" />
+                  {source.meta}
+                </>
+              ) : null}
+            </span>
           </span>
         </span>
-      </span>
+      </button>
       <button
         className="icon-btn icon-btn--outline"
         type="button"
@@ -423,6 +420,19 @@ export default function NotebookScreen() {
     );
   }, []);
 
+  // Search results link here with ?source=<id> to open that source's preview.
+  const requestedSourceId = useRef(Number(search.get("source")) || null);
+  useEffect(() => {
+    const sourceId = requestedSourceId.current;
+    if (sourceId == null || !bundle) return;
+    requestedSourceId.current = null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("source");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    const source = bundle.sources.find((candidate) => candidate.id === sourceId);
+    if (source) sheet.open(<SourcePreviewSheetContent notebookId={id} source={source} />);
+  }, [bundle, id, sheet]);
+
   useEffect(() => {
     if (!requestedAddSource.current || autoOpenedSource.current || !bundle) return;
     autoOpenedSource.current = true;
@@ -434,8 +444,10 @@ export default function NotebookScreen() {
     sheet.open(
       <NotebookMenuSheet
         deps={{
+          notebookId: id,
           title: bundle.title,
           dueCount: dueCount(bundle.cards),
+          cardCount: bundle.cards.length,
           onAddSource: openAddSource,
           onGenerate: handleGenerate,
           onStartReview: startReview,

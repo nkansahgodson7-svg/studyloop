@@ -1,5 +1,6 @@
 import type { Client, Config } from '@libsql/client';
 import { createClient } from '@libsql/client';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
@@ -83,9 +84,10 @@ CREATE TABLE IF NOT EXISTS notebooks (
 CREATE TABLE IF NOT EXISTS sources (
   id INTEGER PRIMARY KEY,
   notebook_id INTEGER NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('pdf', 'youtube', 'text')),
+  kind TEXT NOT NULL CHECK (kind IN ('pdf', 'youtube', 'text', 'ppt')),
   title TEXT NOT NULL,
   url TEXT,
+  file_key TEXT,
   text TEXT NOT NULL,
   meta TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -252,6 +254,17 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
 
+-- Files a user uploaded to UploadThing that are not attached to a source yet.
+-- A source may only claim a file key listed here for the same user, and the
+-- claim deletes the row, so a key can never be attached twice.
+CREATE TABLE IF NOT EXISTS source_uploads (
+  file_key TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_source_uploads_user ON source_uploads(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
 CREATE TABLE IF NOT EXISTS review_log (
   id INTEGER PRIMARY KEY,
   card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
@@ -300,9 +313,169 @@ async function rebuildChatTablesOnce(db: Client): Promise<void> {
   });
 }
 
+const PPT_SOURCE_MIGRATION_KEY = 'source_kind_ppt_v1';
+
+/** True while `sources` still has the pre-PowerPoint CHECK or lacks file_key. */
+async function sourcesNeedsPptMigration(db: Client): Promise<boolean> {
+  const table = await db.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sources'"
+  );
+  const sql = table.rows[0]?.['sql'];
+  if (typeof sql !== 'string') return false;
+  return !sql.includes("'ppt'") || !sql.includes('file_key');
+}
+
+/**
+ * Widen the sources.kind CHECK constraint to accept `ppt` (SQLite cannot ALTER a
+ * CHECK) and add sources.file_key.
+ *
+ * Foreign keys must stay enabled. Turso's HTTP client is stateless: every
+ * statement can land on a new logical connection, so a preceding
+ * `PRAGMA foreign_keys = OFF` does not reach this rebuild (and the pragma is a
+ * no-op inside a transaction anyway). Dropping `sources` with enforcement on
+ * makes SQLite cascade into source_chunks, where the FTS triggers fail with
+ * SQLITE_LOCKED, and silently nulls cards/quiz_exam_items.source_id.
+ *
+ * Instead the children are snapshotted, detached, restored with their original
+ * ids after the parent swap, and everything runs in one transaction. This works
+ * whether or not the server lets us turn foreign key checks off.
+ */
+async function migrateSourceKindPpt(db: Client): Promise<void> {
+  const marker = await db.execute({
+    sql: 'SELECT value FROM schema_meta WHERE key = ?',
+    args: [PPT_SOURCE_MIGRATION_KEY]
+  });
+  if (marker.rows.length > 0) return;
+
+  if (await sourcesNeedsPptMigration(db)) {
+    const columns = await db.execute('PRAGMA table_info(sources)');
+    const fileKey = columns.rows.some((row) => String(row['name']) === 'file_key')
+      ? 'file_key'
+      : 'NULL';
+    await db.executeMultiple(`
+      BEGIN;
+
+      -- Leftovers from an interrupted run, plus the snapshot tables.
+      DROP TABLE IF EXISTS sources_new;
+      DROP TABLE IF EXISTS _ppt_sources_new;
+      DROP TABLE IF EXISTS _ppt_chunks_backup;
+      DROP TABLE IF EXISTS _ppt_cards_backup;
+      DROP TABLE IF EXISTS _ppt_exam_items_backup;
+
+      CREATE TABLE _ppt_chunks_backup (
+        id INTEGER PRIMARY KEY,
+        source_id INTEGER NOT NULL,
+        ord INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        page INTEGER
+      );
+      INSERT INTO _ppt_chunks_backup (id, source_id, ord, text, page)
+        SELECT id, source_id, ord, text, page FROM source_chunks;
+
+      CREATE TABLE _ppt_cards_backup (id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL);
+      INSERT INTO _ppt_cards_backup (id, source_id)
+        SELECT id, source_id FROM cards WHERE source_id IS NOT NULL;
+
+      CREATE TABLE _ppt_exam_items_backup (id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL);
+      INSERT INTO _ppt_exam_items_backup (id, source_id)
+        SELECT id, source_id FROM quiz_exam_items WHERE source_id IS NOT NULL;
+
+      -- Detach the children so the parent can be dropped without cascade
+      -- actions. The FTS triggers are dropped because deleting the chunks would
+      -- otherwise write to the FTS index while DROP TABLE is in flight.
+      DROP TRIGGER IF EXISTS source_chunks_ai;
+      DROP TRIGGER IF EXISTS source_chunks_ad;
+      DELETE FROM source_chunks;
+      UPDATE cards SET source_id = NULL WHERE source_id IS NOT NULL;
+      UPDATE quiz_exam_items SET source_id = NULL WHERE source_id IS NOT NULL;
+
+      CREATE TABLE _ppt_sources_new (
+        id INTEGER PRIMARY KEY,
+        notebook_id INTEGER NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('pdf', 'youtube', 'text', 'ppt')),
+        title TEXT NOT NULL,
+        url TEXT,
+        file_key TEXT,
+        text TEXT NOT NULL,
+        meta TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      INSERT INTO _ppt_sources_new (id, notebook_id, kind, title, url, file_key, text, meta, created_at)
+        SELECT id, notebook_id, kind, title, url, ${fileKey}, text, meta, created_at FROM sources;
+
+      DROP TABLE sources;
+      ALTER TABLE _ppt_sources_new RENAME TO sources;
+      CREATE INDEX IF NOT EXISTS idx_sources_notebook ON sources(notebook_id);
+
+      -- Same ids and text as before: the FTS index stays consistent.
+      INSERT INTO source_chunks (id, source_id, ord, text, page)
+        SELECT id, source_id, ord, text, page FROM _ppt_chunks_backup;
+
+      UPDATE cards SET source_id = (SELECT b.source_id FROM _ppt_cards_backup b WHERE b.id = cards.id)
+        WHERE id IN (SELECT id FROM _ppt_cards_backup);
+      UPDATE quiz_exam_items
+        SET source_id = (SELECT b.source_id FROM _ppt_exam_items_backup b WHERE b.id = quiz_exam_items.id)
+        WHERE id IN (SELECT id FROM _ppt_exam_items_backup);
+
+      DROP TABLE _ppt_chunks_backup;
+      DROP TABLE _ppt_cards_backup;
+      DROP TABLE _ppt_exam_items_backup;
+
+      CREATE TRIGGER source_chunks_ai AFTER INSERT ON source_chunks BEGIN
+        INSERT INTO source_chunks_fts(rowid, text) VALUES (new.id, new.text);
+      END;
+      CREATE TRIGGER source_chunks_ad AFTER DELETE ON source_chunks BEGIN
+        INSERT INTO source_chunks_fts(source_chunks_fts, rowid, text)
+        VALUES ('delete', old.id, old.text);
+      END;
+
+      COMMIT;
+    `);
+  }
+
+  await db.execute({
+    sql: 'INSERT INTO schema_meta (key, value) VALUES (?, ?)',
+    args: [PPT_SOURCE_MIGRATION_KEY, new Date().toISOString()]
+  });
+}
+
+/**
+ * Sessions used to store the raw token. Rewrite any such rows to the hashed
+ * form (see `hashSessionToken`) so existing sign-ins survive the change.
+ * Idempotent: hashed rows carry an `h:` prefix that raw tokens never have.
+ */
+async function hashPlaintextSessionTokens(db: Client): Promise<void> {
+  const plain = await db.execute("SELECT token FROM sessions WHERE token NOT LIKE 'h:%'");
+  if (plain.rows.length === 0) return;
+  await db.batch(
+    plain.rows.map((row) => {
+      const token = String(row['token']);
+      return {
+        sql: 'UPDATE sessions SET token = ? WHERE token = ?',
+        args: [`h:${createHash('sha256').update(token, 'utf8').digest('base64url')}`, token]
+      };
+    }),
+    'write'
+  );
+}
+
 export async function applySchema(db: Client): Promise<void> {
   await db.executeMultiple(SCHEMA);
   await rebuildChatTablesOnce(db);
+  // The sources rebuild below snapshots source_chunks, including this column.
+  // Added before the rebuild: pre-existing databases may not have it yet.
+  try {
+    await db.execute('ALTER TABLE source_chunks ADD COLUMN page INTEGER');
+  } catch {
+    // column already exists
+  }
+  await migrateSourceKindPpt(db);
+  await hashPlaintextSessionTokens(db);
+  try {
+    await db.execute('ALTER TABLE sources ADD COLUMN file_key TEXT');
+  } catch {
+    // column already exists
+  }
   // Created after the rebuild: on legacy databases the old chat_messages table
   // has no conversation_id column, so this index cannot be part of SCHEMA.
   await db.execute(
@@ -325,17 +498,17 @@ export async function applySchema(db: Client): Promise<void> {
     // column already exists
   }
   try {
-    await db.execute('ALTER TABLE source_chunks ADD COLUMN page INTEGER');
-  } catch {
-    // column already exists
-  }
-  try {
     await db.execute('ALTER TABLE sessions ADD COLUMN created_at TEXT');
   } catch {
     // column already exists
   }
   try {
     await db.execute('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
+  } catch {
+    // column already exists
+  }
+  try {
+    await db.execute('ALTER TABLE users ADD COLUMN daily_goal INTEGER NOT NULL DEFAULT 20');
   } catch {
     // column already exists
   }

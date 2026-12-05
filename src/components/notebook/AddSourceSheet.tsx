@@ -1,13 +1,19 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { SheetFrame, useSheet } from "@/components/ui/Sheet";
 import { Icon } from "@/components/ui/icons";
+import { useToast } from "@/components/ui/Toast";
+import { meCache } from "@/lib/client/cache";
+import { useUploadThing } from "@/lib/client/uploadthing";
 
-type Kind = "pdf" | "text" | "youtube";
+type Kind = "pdf" | "ppt" | "docx" | "web" | "text" | "youtube";
 
 const KINDS: Array<{ kind: Kind; title: string; sub: string; glyph: string; tone: string }> = [
   { kind: "pdf", title: "PDF", sub: "Lecture slides, textbook chapters", glyph: "file", tone: "tone-butter" },
+  { kind: "ppt", title: "PowerPoint", sub: "Slides (.ppt, .pptx)", glyph: "file", tone: "tone-butter" },
+  { kind: "docx", title: "Word document", sub: "Notes and handouts (.docx)", glyph: "file", tone: "tone-rose" },
+  { kind: "web", title: "Web page", sub: "An article or reference page", glyph: "globe", tone: "tone-lilac" },
   { kind: "text", title: "Paste text", sub: "Notes, summaries, transcripts", glyph: "text", tone: "tone-sage" },
   { kind: "youtube", title: "YouTube", sub: "Transcript from a lecture link", glyph: "play", tone: "tone-sky" }
 ];
@@ -22,6 +28,12 @@ export default function AddSourceSheetContent({
   onSuccess: () => void;
 }) {
   const { close } = useSheet();
+  const { startUpload } = useUploadThing("sourceFile");
+  const { toast } = useToast();
+  // Needed to know whether slide images are enabled (see slideImagesLost).
+  useEffect(() => {
+    void meCache.load().catch(() => undefined);
+  }, []);
   const [kind, setKind] = useState<Kind>("pdf");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +44,55 @@ export default function AddSourceSheetContent({
     setError(null);
 
     let init: RequestInit;
-    if (kind === "youtube") {
+    let pptUpload = false;
+    let slideImagesLost = false;
+    if (kind === "web") {
+      const url = ((data.get("webUrl") ?? "") as string).trim();
+      if (!url) {
+        setError("Paste a link to the page first.");
+        return;
+      }
+      init = {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url })
+      };
+    } else if (kind === "docx") {
+      const fileInput = document.querySelector<HTMLInputElement>("#docxFile");
+      const file = fileInput?.files?.[0];
+      if (!file) {
+        setError("Choose a Word document first.");
+        return;
+      }
+      if (!file.name.toLowerCase().endsWith(".docx")) {
+        setError("Choose a .docx file. For older .doc files, save as .docx in Word first.");
+        return;
+      }
+      setBusy(true);
+      try {
+        const { extractDocxText, MAX_DOCX_BYTES } = await import("@/lib/docx/extract");
+        if (file.size > MAX_DOCX_BYTES) {
+          setBusy(false);
+          setError("Word document too large (max 40 MB).");
+          return;
+        }
+        const { pages } = await extractDocxText(await file.arrayBuffer());
+        if (pages.every((page) => page.trim().length === 0)) {
+          setBusy(false);
+          setError("That document has no text to add.");
+          return;
+        }
+        init = {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: file.name, pages, kind: "text" })
+        };
+      } catch {
+        setBusy(false);
+        setError("Could not read that Word document.");
+        return;
+      }
+    } else if (kind === "youtube") {
       const url = ((data.get("url") ?? "") as string).trim();
       init = {
         method: "POST",
@@ -60,6 +120,58 @@ export default function AddSourceSheetContent({
         setError("Could not read that PDF.");
         return;
       }
+    } else if (kind === "ppt") {
+      const fileInput = document.querySelector<HTMLInputElement>("#pptFile");
+      const file = fileInput?.files?.[0];
+      if (!file) {
+        setError("Choose a PowerPoint file first.");
+        return;
+      }
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.pptx')) {
+        setBusy(true);
+        try {
+          const { extractPptxText, MAX_PPTX_BYTES } = await import("@/lib/ppt/extract");
+          if (file.size > MAX_PPTX_BYTES) {
+            setBusy(false);
+            setError("PowerPoint file too large (max 40 MB).");
+            return;
+          }
+          const { pages, pageCount } = await extractPptxText(await file.arrayBuffer());
+          // Keep the original deck for rendered slide previews. Without storage
+          // configured the source still works from the extracted text.
+          let fileKey: string | undefined;
+          try {
+            const uploaded = await startUpload([file]);
+            fileKey = uploaded?.[0]?.key;
+          } catch (uploadError) {
+            // Not fatal, but log it: a silent failure here once hid a CSP
+            // block that disabled slide previews in production.
+            console.warn("Original deck upload failed; using text thumbnails.", uploadError);
+            fileKey = undefined;
+          }
+          // Only worth mentioning when slide images are switched on for this app.
+          slideImagesLost = !fileKey && meCache.get()?.slideImages === true;
+          init = {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title: file.name, pages, kind: "ppt", pageCount, fileKey })
+          };
+        } catch {
+          setBusy(false);
+          setError("Could not read that PowerPoint file.");
+          return;
+        }
+      } else if (lower.endsWith('.ppt')) {
+        // Legacy binary format is parsed server-side (file upload).
+        const formData = new FormData();
+        formData.append('file', file);
+        init = { method: 'POST', body: formData };
+        pptUpload = true;
+      } else {
+        setError("Choose a .ppt or .pptx file.");
+        return;
+      }
     } else {
       const text = ((data.get("text") ?? "") as string).trim();
       if (text.length < 20) {
@@ -75,16 +187,24 @@ export default function AddSourceSheetContent({
 
     setBusy(true);
     try {
-      const res = await fetch(
-        kind === "youtube" ? `/api/notebooks/${notebookId}/sources/youtube` : `/api/notebooks/${notebookId}/sources`,
-        init
-      );
+      const url =
+        kind === "youtube"
+          ? `/api/notebooks/${notebookId}/sources/youtube`
+          : kind === "web"
+            ? `/api/notebooks/${notebookId}/sources/web`
+          : pptUpload
+            ? `/api/notebooks/${notebookId}/sources/ppt`
+            : `/api/notebooks/${notebookId}/sources`;
+      const res = await fetch(url, init);
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         setError(body?.error ?? `Could not add source (${res.status})`);
         return;
       }
       onSuccess();
+      if (slideImagesLost) {
+        toast("PowerPoint added. Slide images couldn't be saved, so previews will show text.");
+      }
     } catch {
       setError("Network error — try again");
     } finally {
@@ -96,7 +216,17 @@ export default function AddSourceSheetContent({
     <div className="processing">
       <div className="processing__row">
         <span className="spinner" />{" "}
-        {kind === "pdf" ? "Extracting pages and indexing" : kind === "youtube" ? "Fetching transcript" : "Chunking and indexing"}
+        {kind === "pdf"
+          ? "Extracting pages and indexing"
+          : kind === "ppt"
+            ? "Extracting slides and indexing"
+            : kind === "youtube"
+              ? "Fetching transcript"
+              : kind === "web"
+                ? "Reading the page"
+                : kind === "docx"
+                  ? "Extracting text and indexing"
+                  : "Chunking and indexing"}
       </div>
       <div className="processing__row">
         <Icon name="check" size={15} /> Chunks will be searchable from Chat
@@ -131,6 +261,82 @@ export default function AddSourceSheetContent({
             />
           </label>
         </div>
+      </>
+    ),
+    ppt: (
+      <>
+        <div className="field">
+          <span className="label">PowerPoint file</span>
+          <label className="file-picker" htmlFor="pptFile">
+            <span className="file-picker__icon">
+              <Icon name="file" size={20} />
+            </span>
+            <span className="file-picker__main">
+              <span className="file-picker__title">{fileName ?? "Choose a PowerPoint"}</span>
+              <span className="file-picker__sub">
+                {fileName ? "Tap to replace" : "Up to 100 slides · 40 MB (.pptx) / 4 MB (.ppt)"}
+              </span>
+            </span>
+            <span className="file-picker__action">{fileName ? "Change" : "Browse"}</span>
+            <input
+              className="sr-only"
+              id="pptFile"
+              name="file"
+              type="file"
+              accept="application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,.ppt,.pptx"
+              aria-label="PowerPoint file"
+              onChange={(event) => setFileName(event.target.files?.[0]?.name ?? null)}
+            />
+          </label>
+        </div>
+      </>
+    ),
+    docx: (
+      <>
+        <div className="field">
+          <span className="label">Word document</span>
+          <label className="file-picker" htmlFor="docxFile">
+            <span className="file-picker__icon">
+              <Icon name="file" size={20} />
+            </span>
+            <span className="file-picker__main">
+              <span className="file-picker__title">{fileName ?? "Choose a Word document"}</span>
+              <span className="file-picker__sub">{fileName ? "Tap to replace" : ".docx · up to 40 MB"}</span>
+            </span>
+            <span className="file-picker__action">{fileName ? "Change" : "Browse"}</span>
+            <input
+              className="sr-only"
+              id="docxFile"
+              name="file"
+              type="file"
+              accept="application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
+              aria-label="Word document"
+              onChange={(event) => setFileName(event.target.files?.[0]?.name ?? null)}
+            />
+          </label>
+        </div>
+      </>
+    ),
+    web: (
+      <>
+        <div className="field">
+          <label className="label" htmlFor="webUrl">
+            Page link
+          </label>
+          <input
+            className="input"
+            id="webUrl"
+            name="webUrl"
+            type="url"
+            inputMode="url"
+            placeholder="https://en.wikipedia.org/wiki/…"
+            required
+          />
+        </div>
+        <p className="hint">
+          The page&apos;s main text is saved as a source. Pages behind a login or that need JavaScript may not work — paste
+          their text instead.
+        </p>
       </>
     ),
     text: (
@@ -180,7 +386,7 @@ export default function AddSourceSheetContent({
                 onClick={() => {
                   setKind(meta.kind);
                   setError(null);
-                  if (meta.kind !== "pdf") setFileName(null);
+                  setFileName(null);
                 }}
               >
                 <span className={`kind__tile ${meta.tone}`}>
@@ -215,15 +421,21 @@ export default function AddSourceSheetContent({
             className="btn btn--primary btn--block"
             type="submit"
             form="addSourceForm"
-            disabled={busy || (kind === "pdf" && !fileName)}
+            disabled={busy || ((kind === "pdf" || kind === "ppt" || kind === "docx") && !fileName)}
             aria-busy={busy}
           >
             {busy ? (
               <>
                 <span className="spinner" /> Working…
               </>
+            ) : kind === "ppt" ? (
+              "Add PowerPoint"
             ) : kind === "pdf" ? (
               "Add PDF"
+            ) : kind === "docx" ? (
+              "Add document"
+            ) : kind === "web" ? (
+              "Add web page"
             ) : kind === "youtube" ? (
               "Add transcript"
             ) : (

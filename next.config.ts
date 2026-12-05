@@ -6,6 +6,11 @@ const isDev = process.env.NODE_ENV !== 'production';
 // Off Vercel the Analytics component is not rendered at all.
 const onVercel = Boolean(process.env.VERCEL);
 
+// PowerPoint originals are uploaded from the browser straight to UploadThing's
+// regional ingest servers ({region}.ingest.uploadthing.com) and read back from
+// signed URLs on {appId}.ufs.sh for the slide previews.
+const uploadThingHosts = 'https://*.ingest.uploadthing.com https://*.ufs.sh';
+
 // Next's App Router emits inline bootstrap scripts, so script-src needs
 // 'unsafe-inline' unless nonces are wired through middleware. Everything else
 // is locked to same-origin (fonts are self-hosted via @fontsource-variable).
@@ -17,7 +22,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data: blob:",
-  `connect-src 'self'${
+  `connect-src 'self' ${uploadThingHosts}${
     onVercel ? ' https://va.vercel-scripts.com https://vitals.vercel-insights.com' : ''
   }`,
   "worker-src 'self' blob:",

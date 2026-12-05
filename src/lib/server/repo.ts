@@ -1,5 +1,5 @@
 import type { Client, InValue } from '@libsql/client';
-import { sessionToken } from './crypto';
+import { hashSessionToken, sessionToken } from './crypto';
 
 export type UserRole = 'admin' | 'user';
 
@@ -81,31 +81,60 @@ export async function findUserByEmail(db: Client, email: string): Promise<UserRo
   return row ? rowToUser(row) : null;
 }
 
+// Expired sessions are purged on roughly 1 in 20 logins, so the table stays
+// small without a cron job.
+const SESSION_PURGE_PROBABILITY = 0.05;
+// An active session is extended once less than this much of it is left.
+export const SESSION_RENEW_WITHIN_MS = 3 * 24 * 3600e3;
+
+function sessionExpiry(now: Date): string {
+  return new Date(now.getTime() + SESSION_TTL_DAYS * 24 * 3600e3).toISOString();
+}
+
+/** Creates a session and returns the raw token; only its hash is stored. */
 export async function createSession(db: Client, userId: number): Promise<string> {
   const token = sessionToken();
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_DAYS * 24 * 3600e3).toISOString();
   await db.execute({
     sql: 'INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
-    args: [token, userId, expiresAt, now.toISOString()]
+    args: [hashSessionToken(token), userId, sessionExpiry(now), now.toISOString()]
   });
+  if (Math.random() < SESSION_PURGE_PROBABILITY) {
+    await purgeExpiredSessions(db, now).catch(() => undefined);
+  }
   return token;
+}
+
+export async function purgeExpiredSessions(db: Client, now: Date): Promise<void> {
+  await db.execute({ sql: 'DELETE FROM sessions WHERE expires_at <= ?', args: [now.toISOString()] });
 }
 
 export async function findUserBySession(db: Client, token: string, now: Date): Promise<SessionUser | null> {
   // Disabled accounts are returned so callers can explain *why* access was
   // denied; `requireUser` is responsible for rejecting them.
+  const hashed = hashSessionToken(token);
   const result = await db.execute({
     sql: `SELECT u.id, u.email, u.role, u.llm_key_encrypted, u.disabled,
-                 u.must_change_password
+                 u.must_change_password, s.expires_at
           FROM sessions s
           JOIN users u ON u.id = s.user_id
           WHERE s.token = ? AND s.expires_at > ?`,
-    args: [token, now.toISOString()]
+    args: [hashed, now.toISOString()]
   });
   const row = result.rows[0];
   if (!row) {
     return null;
+  }
+  // Sliding expiry: someone using the app daily should not be signed out
+  // every week. The cookie is extended to match in middleware.
+  const expiresAt = Date.parse(String(row['expires_at']));
+  if (Number.isFinite(expiresAt) && expiresAt - now.getTime() < SESSION_RENEW_WITHIN_MS) {
+    await db
+      .execute({
+        sql: 'UPDATE sessions SET expires_at = ? WHERE token = ?',
+        args: [sessionExpiry(now), hashed]
+      })
+      .catch(() => undefined);
   }
   return {
     id: Number(row['id']),
@@ -128,12 +157,12 @@ export async function revokeOtherSessionsForUser(
 ): Promise<void> {
   await db.execute({
     sql: 'DELETE FROM sessions WHERE user_id = ? AND token != ?',
-    args: [userId, keepToken]
+    args: [userId, hashSessionToken(keepToken)]
   });
 }
 
 export async function revokeSession(db: Client, token: string): Promise<void> {
-  await db.execute({ sql: 'DELETE FROM sessions WHERE token = ?', args: [token] });
+  await db.execute({ sql: 'DELETE FROM sessions WHERE token = ?', args: [hashSessionToken(token)] });
 }
 
 export interface AdminNotebookRow {
@@ -343,12 +372,26 @@ export async function setUserDisabled(db: Client, userId: number, disabled: bool
   }
 }
 
-export async function deleteSource(db: Client, sourceId: number, userId: number): Promise<boolean> {
+export async function deleteSource(
+  db: Client,
+  sourceId: number,
+  userId: number
+): Promise<{ deleted: boolean; fileKey: string | null }> {
+  const owned = await db.execute({
+    sql: `SELECT s.file_key FROM sources s
+            JOIN notebooks n ON n.id = s.notebook_id
+           WHERE s.id = ? AND n.user_id = ?`,
+    args: [sourceId, userId]
+  });
+  const row = owned.rows[0];
   const res = await db.execute({
     sql: 'DELETE FROM sources WHERE id = ? AND notebook_id IN (SELECT id FROM notebooks WHERE user_id = ?)',
     args: [sourceId, userId]
   });
-  return (res.rowsAffected ?? 0) > 0;
+  return {
+    deleted: (res.rowsAffected ?? 0) > 0,
+    fileKey: row?.['file_key'] == null ? null : String(row['file_key'])
+  };
 }
 
 export function isUniqueViolation(error: unknown): boolean {

@@ -5,6 +5,7 @@ import { hashPassword, needsRehash, verifyPassword, verifySecret } from './crypt
 import { clearRateLimit, clientIp, rateLimit, rateLimitStatus } from './ratelimit';
 import { isSignedSessionCookie, signSessionCookie, verifySessionCookie } from './session-cookie';
 import { MIN_PASSWORD_LENGTH } from '../password';
+import { sourceFilesEnabled } from './source-files';
 import {
   createSession,
   createUser,
@@ -404,7 +405,8 @@ export async function logout(db: Client, req: Request): Promise<NextResponse> {
 export async function me(db: Client, req: Request): Promise<NextResponse> {
   try {
     const user = await requireUser(db, req);
-    return NextResponse.json(user);
+    // Feature flags the client needs to word things correctly.
+    return NextResponse.json({ ...user, slideImages: sourceFilesEnabled() });
   } catch (error) {
     return errorResponse(error);
   }
