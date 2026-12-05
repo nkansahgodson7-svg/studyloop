@@ -60,7 +60,7 @@ describe('conversations', () => {
     await db.close();
   });
 
-  it('creates a chat with the default title and lists it', async () => {
+  it('creates a chat with the default title but lists it only once it has a message', async () => {
     const created = await chatsCreate(
       db,
       req(`http://x/api/notebooks/${notebookId}/chats`, token, { method: 'POST' }),
@@ -77,9 +77,17 @@ describe('conversations', () => {
       String(notebookId)
     );
     expect(list.status).toBe(200);
-    const chats = (await list.json()) as Array<{ id: number; preview: string }>;
-    expect(chats.map((chat) => chat.id)).toContain(body.id);
-    expect(chats.find((chat) => chat.id === body.id)!.preview).toBe('');
+    const empty = (await list.json()) as Array<{ id: number; preview: string }>;
+    expect(empty.map((chat) => chat.id)).not.toContain(body.id);
+
+    await createMessage(db, body.id, { role: 'user', content: 'First question' });
+    const relist = await chatsList(
+      db,
+      req(`http://x/api/notebooks/${notebookId}/chats`, token),
+      String(notebookId)
+    );
+    const chats = (await relist.json()) as Array<{ id: number; preview: string }>;
+    expect(chats.find((chat) => chat.id === body.id)!.preview).toBe('First question');
   });
 
   it('orders chats by most recently updated and shows a preview', async () => {

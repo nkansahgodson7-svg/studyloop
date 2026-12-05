@@ -150,6 +150,7 @@ function previewOf(content: string): string {
   return flat.length > PREVIEW_MAX ? `${flat.slice(0, PREVIEW_MAX - 1).trimEnd()}…` : flat;
 }
 
+/** Chats of a notebook that have at least one message: an empty chat is not listed. */
 export async function listConversations(
   db: Client,
   notebookId: number
@@ -161,6 +162,8 @@ export async function listConversations(
                    ORDER BY m.id DESC LIMIT 1) AS preview
           FROM chat_conversations
           WHERE notebook_id = ?
+            AND EXISTS (SELECT 1 FROM chat_messages m
+                         WHERE m.conversation_id = chat_conversations.id)
           ORDER BY updated_at DESC, id DESC`,
     args: [notebookId]
   });
