@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "@/components/ui/icons";
+import { sourceDisplay } from "@/lib/client/source-display";
 import { useEffect, useState, type ReactNode } from "react";
 import { SheetFrame } from "@/components/ui/Sheet";
 import { getJson } from "@/lib/client/api";
@@ -11,6 +13,7 @@ interface SourceDetail {
   title: string;
   url: string | null;
   fileUrl: string | null;
+  slideImagesEnabled?: boolean;
   meta: string;
   pages: string[];
   createdAt: string;
@@ -26,10 +29,6 @@ function slideParts(page: string): { title: string; body: string[] } {
   return { title: lines[0] ?? "", body: lines.slice(1) };
 }
 
-function slideLabel(kind: NotebookSource["kind"]): string {
-  return kind === "pdf" ? "PDF" : kind === "ppt" ? "PowerPoint" : kind === "youtube" ? "YouTube" : "Note";
-}
-
 export default function SourcePreviewSheetContent({
   notebookId,
   source
@@ -41,6 +40,7 @@ export default function SourcePreviewSheetContent({
   const [error, setError] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<string[] | null>(null);
   const [renderFailed, setRenderFailed] = useState(false);
+  const [renderAttempt, setRenderAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +97,8 @@ export default function SourcePreviewSheetContent({
         }
         urls = next;
         setThumbs(next);
-      } catch {
+      } catch (renderError) {
+        console.warn("Slide preview could not be rendered.", renderError);
         if (!cancelled) setRenderFailed(true);
       }
     })();
@@ -106,7 +107,7 @@ export default function SourcePreviewSheetContent({
       cancelled = true;
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [fileUrl, renderable]);
+  }, [fileUrl, renderable, renderAttempt]);
 
   let body: ReactNode;
   if (error) {
@@ -118,8 +119,43 @@ export default function SourcePreviewSheetContent({
       </p>
     );
   } else if (source.kind === "ppt") {
+    const isPptx = /\.pptx$/i.test(source.title);
+    let notice: ReactNode = null;
+    if (renderFailed) {
+      notice = (
+        <div className="preview-notice" role="status">
+          <Icon name="alert" size={16} />
+          <span>Slide images couldn&apos;t be loaded, so each slide&apos;s text is shown instead.</span>
+          <button
+            className="preview-notice__action"
+            type="button"
+            onClick={() => {
+              setRenderFailed(false);
+              setRenderAttempt((attempt) => attempt + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      );
+    } else if (detail.slideImagesEnabled && !isPptx) {
+      notice = (
+        <div className="preview-notice" role="status">
+          <Icon name="alert" size={16} />
+          <span>Slide images are only available for .pptx files. Save this deck as .pptx and add it again to see them.</span>
+        </div>
+      );
+    } else if (detail.slideImagesEnabled && isPptx && !fileUrl) {
+      notice = (
+        <div className="preview-notice" role="status">
+          <Icon name="alert" size={16} />
+          <span>The original deck wasn&apos;t saved when this was added, so slides show as text. Add the .pptx again to see slide images.</span>
+        </div>
+      );
+    }
     body = (
       <>
+        {notice}
         <div className="slide-grid">
           {detail.pages.map((page, index) => {
             const { title, body: lines } = slideParts(page);
@@ -158,7 +194,7 @@ export default function SourcePreviewSheetContent({
     body = <div className="source-preview__text">{detail.pages.join("\n\n")}</div>;
   }
 
-  const sub = [slideLabel(source.kind), source.meta].filter(Boolean).join(" · ");
+  const sub = [sourceDisplay(source).label, source.meta].filter(Boolean).join(" · ");
 
   return <SheetFrame title={source.title} sub={sub || undefined} body={body} />;
 }

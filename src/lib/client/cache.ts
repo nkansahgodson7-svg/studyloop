@@ -6,6 +6,8 @@ export interface SessionUser {
   email: string;
   role: "admin" | "user";
   hasPersonalKey: boolean;
+  /** Whether original .pptx decks are stored for rendered slide previews. */
+  slideImages?: boolean;
 }
 
 export interface Cache<T> {

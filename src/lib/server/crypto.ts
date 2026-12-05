@@ -126,6 +126,15 @@ export function sessionToken(): string {
 }
 
 /**
+ * What the `sessions` table stores for a token: a SHA-256 digest, so a leaked
+ * database does not hand out working logins. Tokens carry 256 random bits, so
+ * an unsalted fast hash is enough. The `h:` prefix marks migrated rows.
+ */
+export function hashSessionToken(token: string): string {
+  return `h:${createHash('sha256').update(token, 'utf8').digest('base64url')}`;
+}
+
+/**
  * Constant-time comparison for short secrets such as invite codes.
  * Hashing first keeps the comparison independent of the inputs' lengths.
  */

@@ -1,7 +1,7 @@
 # Spec: Mock exams (quiz generation + AI grading)
 
 Decisions confirmed with the owner on 2026-11-16. This replaces the one-line
-"Phase 6" sketch in `tasks/plan.md` and the unused `quiz_items` / `quiz_attempts`
+"Phase 6" sketch in `docs/plans/plan.md` and the unused `quiz_items` / `quiz_attempts`
 tables from the original spec.
 
 ## Product summary

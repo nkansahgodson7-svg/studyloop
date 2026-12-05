@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useSheet } from "@/components/ui/Sheet";
 import { SheetFrame } from "@/components/ui/Sheet";
 import { Icon, initialsOf } from "@/components/ui/icons";
+import { DailyGoalSheet } from "@/components/review/DailyGoalCard";
 import { clearSessionCaches, meCache, summaryCache, notebookViewsCache } from "@/lib/client/cache";
 import { authRedirectFor } from "@/lib/client/api";
 import { startOptimisticNav } from "@/lib/client/optimistic-nav";
@@ -135,6 +136,30 @@ export default function SettingsPage() {
             <span className="setting-row__main">
               <span className="setting-row__title">Password</span>
               <span className="setting-row__sub">Change the password for this account</span>
+            </span>
+            <span className="setting-row__trail">
+              <Icon name="chevron" size={18} />
+            </span>
+          </button>
+        </section>
+
+        <section className="stack--8">
+          <div className="section-head" style={{ marginBottom: 2 }}>
+            <h2>Study</h2>
+          </div>
+          <button
+            className="setting-row"
+            type="button"
+            onClick={() => open(<DailyGoalSheet current={summary?.dailyGoal ?? 20} />)}
+          >
+            <span className="setting-row__icon">
+              <Icon name="flame" size={18} />
+            </span>
+            <span className="setting-row__main">
+              <span className="setting-row__title">Daily goal</span>
+              <span className="setting-row__sub">
+                {summary ? `${summary.dailyGoal} cards a day` : "Cards to review each day"}
+              </span>
             </span>
             <span className="setting-row__trail">
               <Icon name="chevron" size={18} />

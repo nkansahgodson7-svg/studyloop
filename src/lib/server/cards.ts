@@ -312,23 +312,25 @@ export async function gradeCard(
   };
 }
 
+/**
+ * Consecutive review days ending today. A streak stays alive until the end of
+ * the day after its last review, so before today's first review it counts
+ * from yesterday instead of dropping to zero (see `streakAtRisk`).
+ * `days` are UTC dates (YYYY-MM-DD), newest first, without duplicates.
+ */
 export function streakFromDays(days: string[], now: Date): number {
   if (days.length === 0) {
     return 0;
   }
-  let streak = 0;
   const cursor = new Date(now.toISOString().slice(0, 10) + 'T00:00:00.000Z');
+  if (days[0] !== cursor.toISOString().slice(0, 10)) {
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  let streak = 0;
   for (const day of days) {
-    const expected = cursor.toISOString().slice(0, 10);
-    if (day === expected) {
-      streak += 1;
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
-      continue;
-    }
-    if (streak === 0 && day < expected) {
-      break;
-    }
-    break;
+    if (day !== cursor.toISOString().slice(0, 10)) break;
+    streak += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
   }
   return streak;
 }
@@ -564,23 +566,45 @@ export async function cardsGenerate(
   }
 }
 
+// One batch asks for up to 4000 tokens, so allow more time than a chat turn.
+const CARDS_LLM_TIMEOUT_MS = 45_000;
+
 async function groqBatch(apiKey: string, system: string, user: string): Promise<string> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
-      temperature: 0.4,
-      max_tokens: 4000,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user }
-      ]
-    })
-  });
+  let res: Response;
+  try {
+    res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(CARDS_LLM_TIMEOUT_MS),
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
+        temperature: 0.4,
+        max_tokens: 4000,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user }
+        ]
+      })
+    });
+  } catch (error) {
+    if ((error as Error).name === 'TimeoutError' || (error as Error).name === 'AbortError') {
+      throw validationError(
+        'LLM_TIMEOUT',
+        'The AI provider took too long to respond. Try again with fewer cards.',
+        504
+      );
+    }
+    throw error;
+  }
   if (!res.ok) {
+    // Provider detail can echo request data; keep it in server logs only.
     const detail = (await res.text().catch(() => '')).slice(0, 200);
-    throw validationError('LLM_ERROR', `LLM request failed (${res.status}) ${detail}`, 502);
+    console.error(`LLM request failed (${res.status})`, detail);
+    throw validationError(
+      'LLM_ERROR',
+      `The AI provider returned an error (${res.status}). Check your API key or try again.`,
+      502
+    );
   }
   const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
   return body.choices?.[0]?.message?.content ?? '';

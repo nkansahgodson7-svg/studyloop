@@ -5,7 +5,7 @@ import type { Client } from '@libsql/client';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hashPassword } from './crypto';
+import { hashPassword, hashSessionToken } from './crypto';
 import { applySchema, makeLocalDb } from '@/lib/db';
 import { createSession, createUser, findUserBySession, updateUserPassword } from './repo';
 import {
@@ -611,7 +611,10 @@ describe('me + logout routes', () => {
     expect(cleared?.value).toBe('');
     expect(cleared?.maxAge).toBe(0);
 
-    const rows = await db.execute({ sql: 'SELECT 1 FROM sessions WHERE token = ?', args: [token] });
+    const rows = await db.execute({
+      sql: 'SELECT 1 FROM sessions WHERE token = ?',
+      args: [hashSessionToken(token)]
+    });
     expect(rows.rows.length).toBe(0);
   });
 });

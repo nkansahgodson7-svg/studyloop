@@ -210,8 +210,14 @@ async function groqQuizBatch(apiKey: string, system: string, user: string): Prom
       })
     });
     if (!res.ok) {
+      // Provider detail can echo request data; keep it in server logs only.
       const detail = (await res.text().catch(() => '')).slice(0, 200);
-      throw validationError('LLM_ERROR', `LLM request failed (${res.status}) ${detail}`, 502);
+      console.error(`LLM request failed (${res.status})`, detail);
+      throw validationError(
+        'LLM_ERROR',
+        `The AI provider returned an error (${res.status}). Check your API key or try again.`,
+        502
+      );
     }
     const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     return body.choices?.[0]?.message?.content ?? '';

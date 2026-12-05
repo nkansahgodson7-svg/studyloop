@@ -1,3 +1,4 @@
+import type { Client } from '@libsql/client';
 import { UTApi } from 'uploadthing/server';
 
 /**
@@ -16,20 +17,31 @@ function utapi(): UTApi {
   return api;
 }
 
-/** Uploads bytes and returns the UploadThing file key, or null if storage is unavailable. */
-export async function storeSourceFile(
-  bytes: Uint8Array<ArrayBuffer>,
-  name: string,
-  type: string
+/** Remembers that `userId` uploaded `key`, so only they can attach it to a source. */
+export async function recordSourceUpload(db: Client, userId: number, key: string): Promise<void> {
+  await db.execute({
+    sql: 'INSERT OR IGNORE INTO source_uploads (file_key, user_id) VALUES (?, ?)',
+    args: [key, userId]
+  });
+}
+
+/**
+ * Claims an uploaded file for a new source. Returns the key only when this
+ * user uploaded it and it has not been claimed before; the claim is consumed,
+ * so one upload can back at most one source. Anything else returns null and
+ * the source is created without an original (the cleanup cron removes the
+ * unattached file).
+ */
+export async function claimSourceUpload(
+  db: Client,
+  userId: number,
+  key: string
 ): Promise<string | null> {
-  if (!sourceFilesEnabled()) return null;
-  try {
-    const result = await utapi().uploadFiles(new File([bytes], name, { type }), { acl: 'private' });
-    if (result.error || !result.data) return null;
-    return result.data.key;
-  } catch {
-    return null;
-  }
+  const result = await db.execute({
+    sql: 'DELETE FROM source_uploads WHERE file_key = ? AND user_id = ? RETURNING file_key',
+    args: [key, userId]
+  });
+  return result.rows.length > 0 ? key : null;
 }
 
 /** Best-effort removal of a stored original when its source is deleted. */

@@ -107,7 +107,7 @@ exit criterion.
 
 ### Phase 6: Quiz (questions + AI grading)
 
-Spec: `tasks/quiz-spec.md` (decisions confirmed 2026-11-16). Saved mock exams in a
+Spec: `docs/plans/quiz-spec.md` (decisions confirmed 2026-11-16). Saved mock exams in a
 4th notebook tab, selectable question types, optional timer, exam-mode feedback,
 AI partial credit for short answers, attempt history + resume, and a topic
 breakdown. Supersedes the original `quiz_items`/`quiz_attempts` sketch and the

@@ -5,7 +5,7 @@ import { ownNotebook } from './notebooks';
 import { ingestTextSource, listSources, SOURCE_KINDS, type IngestableKind } from './ingest/ingest';
 import { detectChapters } from './ingest/pages';
 import { extractPptText } from './ingest/ppt';
-import { signedSourceFileUrl, storeSourceFile } from './source-files';
+import { claimSourceUpload, signedSourceFileUrl, sourceFilesEnabled } from './source-files';
 import { INGEST_LIMIT, rateLimitResponse } from './ratelimit';
 
 const MAX_SOURCE_TEXT = 2_000_000;
@@ -87,6 +87,10 @@ export async function textSourceCreate(db: Client, req: Request, idRaw: string):
           ? pages.length
           : null;
 
+    // Only PowerPoint sources keep the original file for rendering, and only a
+    // file this user uploaded (and no other source uses) may be attached.
+    const ownedFileKey =
+      kind === 'ppt' && fileKey ? await claimSourceUpload(db, user.id, fileKey) : null;
     const result = await ingestTextSource(db, {
       notebookId,
       userId: user.id,
@@ -94,8 +98,7 @@ export async function textSourceCreate(db: Client, req: Request, idRaw: string):
       text,
       pages,
       kind,
-      // Only PowerPoint sources keep the original file for rendering.
-      fileKey: kind === 'ppt' ? fileKey : null
+      fileKey: ownedFileKey
     });
     if ((kind === 'pdf' || kind === 'ppt') && pageCount) {
       const unit = kind === 'ppt' ? 'slides' : 'pages';
@@ -157,14 +160,15 @@ export async function pptSourceCreate(db: Client, req: Request, idRaw: string): 
     if (extracted.pages.every((p) => p.trim().length === 0)) {
       return NextResponse.json({ error: 'no extractable text in this presentation' }, { status: 400 });
     }
-    const fileKey = await storeSourceFile(new Uint8Array(buffer), name, 'application/vnd.ms-powerpoint');
+    // The legacy .ppt original is not stored: slide previews can only render
+    // .pptx, so the file would never be read back.
     const result = await ingestTextSource(db, {
       notebookId,
       userId: user.id,
       title: name,
       pages: extracted.pages,
       kind: 'ppt',
-      fileKey
+      fileKey: null
     });
     if (extracted.pageCount > 0) {
       await db.execute({
@@ -239,6 +243,7 @@ export async function sourceGet(
       url: row['url'] == null ? null : String(row['url']),
       meta: String(row['meta']),
       fileUrl: row['file_key'] == null ? null : await signedSourceFileUrl(String(row['file_key'])),
+      slideImagesEnabled: sourceFilesEnabled(),
       pages: String(row['text'] ?? '').split('\f'),
       createdAt: String(row['created_at'])
     });
