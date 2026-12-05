@@ -3,7 +3,7 @@ import type { Client } from '@libsql/client';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hashPassword } from './crypto';
+import { hashPassword, hashSessionToken } from './crypto';
 import { applySchema, makeLocalDb } from '@/lib/db';
 import {
   createSession,
@@ -11,6 +11,7 @@ import {
   setUserDisabled,
   findEnabledUserByEmail,
   findUserBySession,
+  purgeExpiredSessions,
   revokeAllSessionsForUser
 } from './repo';
 
@@ -96,3 +97,77 @@ describe('users + sessions data layer', () => {
 async function seedUser(db: Client, email: string) {
   return createUser(db, { email, passwordHash: await hashPassword('pw-for-tests'), role: 'user' });
 }
+
+describe('session token storage and lifetime', () => {
+  let dir: string;
+  let db: Client;
+  let userId: number;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'studyloop-sessions-'));
+    db = makeLocalDb(join(dir, 'sessions.db'));
+    await applySchema(db);
+    userId = (await seedUser(db, 'sessions@test.local')).id;
+  });
+
+  afterAll(async () => {
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('stores only a hash of the token', async () => {
+    const token = await createSession(db, userId);
+    const raw = await db.execute({ sql: 'SELECT 1 FROM sessions WHERE token = ?', args: [token] });
+    expect(raw.rows.length).toBe(0);
+    const hashed = await db.execute({
+      sql: 'SELECT 1 FROM sessions WHERE token = ?',
+      args: [hashSessionToken(token)]
+    });
+    expect(hashed.rows.length).toBe(1);
+    expect((await findUserBySession(db, token, new Date()))?.id).toBe(userId);
+  });
+
+  it('does not accept the stored hash as a token', async () => {
+    const token = await createSession(db, userId);
+    expect(await findUserBySession(db, hashSessionToken(token), new Date())).toBeNull();
+  });
+
+  it('migrates plaintext tokens from before hashing', async () => {
+    const legacy = 'legacy-plaintext-token';
+    await db.execute({
+      sql: 'INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)',
+      args: [legacy, userId, new Date(Date.now() + 3600e3).toISOString()]
+    });
+    await applySchema(db);
+    expect((await findUserBySession(db, legacy, new Date()))?.id).toBe(userId);
+  });
+
+  it('extends a session that is close to expiring', async () => {
+    const token = await createSession(db, userId);
+    const soon = new Date(Date.now() + 3600e3).toISOString();
+    await db.execute({
+      sql: 'UPDATE sessions SET expires_at = ? WHERE token = ?',
+      args: [soon, hashSessionToken(token)]
+    });
+    await findUserBySession(db, token, new Date());
+    const row = await db.execute({
+      sql: 'SELECT expires_at FROM sessions WHERE token = ?',
+      args: [hashSessionToken(token)]
+    });
+    expect(Date.parse(String(row.rows[0]!['expires_at']))).toBeGreaterThan(Date.now() + 6 * 24 * 3600e3);
+  });
+
+  it('purges expired sessions', async () => {
+    const token = await createSession(db, userId);
+    await db.execute({
+      sql: 'UPDATE sessions SET expires_at = ? WHERE token = ?',
+      args: [new Date(Date.now() - 1000).toISOString(), hashSessionToken(token)]
+    });
+    await purgeExpiredSessions(db, new Date());
+    const row = await db.execute({
+      sql: 'SELECT 1 FROM sessions WHERE token = ?',
+      args: [hashSessionToken(token)]
+    });
+    expect(row.rows.length).toBe(0);
+  });
+});

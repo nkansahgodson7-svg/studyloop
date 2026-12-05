@@ -8,15 +8,17 @@ import { sourceFilesEnabled } from './source-files';
  * closed tab, validation), the stored original is left behind. This sweep
  * removes those files.
  *
- * Only `.ppt`/`.pptx` files older than the grace period are considered, so an
- * upload that is still being attached to its source is never deleted.
+ * Only files older than the grace period are considered, so an upload that is
+ * still being attached to its source is never deleted. Every file in the
+ * UploadThing app is a candidate, not just PowerPoint names: before uploads
+ * were restricted to .pptx, any file type could be stored, and nothing else
+ * ever references those.
  */
 
 const PAGE_SIZE = 500;
 const DELETE_BATCH = 100;
 const DB_BATCH = 200;
 export const ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
-const POWERPOINT_NAME = /\.pptx?$/i;
 
 export type StoredFile = {
   key: string;
@@ -103,7 +105,6 @@ export async function cleanupOrphanedSourceFiles(
     for (const file of page.files) {
       result.scanned += 1;
       if (file.status !== 'Uploaded') continue;
-      if (!POWERPOINT_NAME.test(file.name)) continue;
       if (uploadedAtMs(file.uploadedAt) > cutoff) {
         result.skippedRecent += 1;
         continue;
@@ -116,6 +117,14 @@ export async function cleanupOrphanedSourceFiles(
     offset += page.files.length;
   }
   result.candidates = candidates.length;
+  if (!opts.dryRun) {
+    // Upload claims older than the grace period can no longer be attached
+    // (their files are about to be removed below), so drop them too.
+    await db.execute({
+      sql: 'DELETE FROM source_uploads WHERE created_at < ?',
+      args: [new Date(cutoff).toISOString()]
+    });
+  }
   if (candidates.length === 0 || opts.dryRun) return result;
 
   const referenced = await referencedKeys(db, candidates);

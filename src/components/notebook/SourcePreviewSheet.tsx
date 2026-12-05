@@ -97,7 +97,8 @@ export default function SourcePreviewSheetContent({
         }
         urls = next;
         setThumbs(next);
-      } catch {
+      } catch (renderError) {
+        console.warn("Slide preview could not be rendered.", renderError);
         if (!cancelled) setRenderFailed(true);
       }
     })();

@@ -564,23 +564,45 @@ export async function cardsGenerate(
   }
 }
 
+// One batch asks for up to 4000 tokens, so allow more time than a chat turn.
+const CARDS_LLM_TIMEOUT_MS = 45_000;
+
 async function groqBatch(apiKey: string, system: string, user: string): Promise<string> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
-      temperature: 0.4,
-      max_tokens: 4000,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user }
-      ]
-    })
-  });
+  let res: Response;
+  try {
+    res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(CARDS_LLM_TIMEOUT_MS),
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
+        temperature: 0.4,
+        max_tokens: 4000,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user }
+        ]
+      })
+    });
+  } catch (error) {
+    if ((error as Error).name === 'TimeoutError' || (error as Error).name === 'AbortError') {
+      throw validationError(
+        'LLM_TIMEOUT',
+        'The AI provider took too long to respond. Try again with fewer cards.',
+        504
+      );
+    }
+    throw error;
+  }
   if (!res.ok) {
+    // Provider detail can echo request data; keep it in server logs only.
     const detail = (await res.text().catch(() => '')).slice(0, 200);
-    throw validationError('LLM_ERROR', `LLM request failed (${res.status}) ${detail}`, 502);
+    console.error(`LLM request failed (${res.status})`, detail);
+    throw validationError(
+      'LLM_ERROR',
+      `The AI provider returned an error (${res.status}). Check your API key or try again.`,
+      502
+    );
   }
   const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
   return body.choices?.[0]?.message?.content ?? '';

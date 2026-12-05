@@ -1,5 +1,6 @@
 import type { Client, Config } from '@libsql/client';
 import { createClient } from '@libsql/client';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
@@ -253,6 +254,17 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
 
+-- Files a user uploaded to UploadThing that are not attached to a source yet.
+-- A source may only claim a file key listed here for the same user, and the
+-- claim deletes the row, so a key can never be attached twice.
+CREATE TABLE IF NOT EXISTS source_uploads (
+  file_key TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_source_uploads_user ON source_uploads(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
 CREATE TABLE IF NOT EXISTS review_log (
   id INTEGER PRIMARY KEY,
   card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
@@ -427,6 +439,26 @@ async function migrateSourceKindPpt(db: Client): Promise<void> {
   });
 }
 
+/**
+ * Sessions used to store the raw token. Rewrite any such rows to the hashed
+ * form (see `hashSessionToken`) so existing sign-ins survive the change.
+ * Idempotent: hashed rows carry an `h:` prefix that raw tokens never have.
+ */
+async function hashPlaintextSessionTokens(db: Client): Promise<void> {
+  const plain = await db.execute("SELECT token FROM sessions WHERE token NOT LIKE 'h:%'");
+  if (plain.rows.length === 0) return;
+  await db.batch(
+    plain.rows.map((row) => {
+      const token = String(row['token']);
+      return {
+        sql: 'UPDATE sessions SET token = ? WHERE token = ?',
+        args: [`h:${createHash('sha256').update(token, 'utf8').digest('base64url')}`, token]
+      };
+    }),
+    'write'
+  );
+}
+
 export async function applySchema(db: Client): Promise<void> {
   await db.executeMultiple(SCHEMA);
   await rebuildChatTablesOnce(db);
@@ -438,6 +470,7 @@ export async function applySchema(db: Client): Promise<void> {
     // column already exists
   }
   await migrateSourceKindPpt(db);
+  await hashPlaintextSessionTokens(db);
   try {
     await db.execute('ALTER TABLE sources ADD COLUMN file_key TEXT');
   } catch {

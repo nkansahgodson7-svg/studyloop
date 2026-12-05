@@ -88,7 +88,10 @@ export default function AddSourceSheetContent({
           try {
             const uploaded = await startUpload([file]);
             fileKey = uploaded?.[0]?.key;
-          } catch {
+          } catch (uploadError) {
+            // Not fatal, but log it: a silent failure here once hid a CSP
+            // block that disabled slide previews in production.
+            console.warn("Original deck upload failed; using text thumbnails.", uploadError);
             fileKey = undefined;
           }
           init = {

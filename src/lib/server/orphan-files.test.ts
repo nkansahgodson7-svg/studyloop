@@ -57,7 +57,7 @@ describe('cleanupOrphanedSourceFiles', () => {
     await db.close();
   });
 
-  it('deletes only old, unreferenced PowerPoint uploads', async () => {
+  it('deletes only old, unreferenced uploads of any type', async () => {
     const deleted: string[] = [];
     const summary = await cleanupOrphanedSourceFiles(db, {
       now: NOW,
@@ -74,13 +74,13 @@ describe('cleanupOrphanedSourceFiles', () => {
       )
     });
 
-    expect(deleted.sort()).toEqual(['legacy.ppt', 'orphan.pptx']);
+    expect(deleted.sort()).toEqual(['legacy.ppt', 'notes.pdf', 'orphan.pptx']);
     expect(summary).toMatchObject({
       storage: 'enabled',
       scanned: 6,
-      candidates: 3,
+      candidates: 4,
       referenced: 1,
-      deleted: 2,
+      deleted: 3,
       skippedRecent: 1,
       failed: 0
     });

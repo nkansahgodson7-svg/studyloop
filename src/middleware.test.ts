@@ -85,3 +85,45 @@ describe('middleware session gating', () => {
     expect(passes(await middleware(request('/change-password', pending)))).toBe(true);
   });
 });
+
+describe('middleware session renewal', () => {
+  beforeEach(() => {
+    vi.stubEnv('SESSION_SECRET', SECRET);
+    vi.stubEnv('ENCRYPTION_SECRET', '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('re-signs a cookie that is close to expiring', async () => {
+    const res = await middleware(request('/library', await signedCookie(false, 60_000)));
+    expect(passes(res)).toBe(true);
+    const renewed = res.cookies.get('sl_session');
+    expect(renewed?.value).toBeTruthy();
+    expect(renewed?.maxAge).toBe(7 * 24 * 3600);
+  });
+
+  it('leaves a fresh cookie alone', async () => {
+    const res = await middleware(request('/library', await signedCookie(false, 6 * 24 * 3600e3)));
+    expect(passes(res)).toBe(true);
+    expect(res.cookies.get('sl_session')).toBeUndefined();
+  });
+});
+
+describe('middleware matcher', () => {
+  it('skips static files so logged-out visitors can load them', async () => {
+    const { pathToRegexp } = (await import(
+      // @ts-expect-error: Next's compiled copy ships without type declarations.
+      'next/dist/compiled/path-to-regexp/index.js'
+    )) as { pathToRegexp: (path: string) => RegExp };
+    const { config } = await import('./middleware');
+    const re = pathToRegexp(config.matcher[0]!);
+    for (const path of ['/sw.js', '/offline.html', '/manifest.webmanifest', '/pdf.worker.min.mjs', '/api/health']) {
+      expect(re.test(path), path).toBe(false);
+    }
+    for (const path of ['/', '/login', '/notebooks/1', '/notebooks/1/chat/new']) {
+      expect(re.test(path), path).toBe(true);
+    }
+  });
+});
