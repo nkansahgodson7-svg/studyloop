@@ -1,6 +1,6 @@
 "use client";
 
-import { sourceDisplay } from "@/lib/client/source-display";
+import { sourceDisplay, sourceMetaDisplay } from "@/lib/client/source-display";
 import { useEffect, useMemo, useState } from "react";
 import { SheetFrame } from "@/components/ui/Sheet";
 import { GenerationProgress } from "@/components/ui/GenerationProgress";
@@ -294,7 +294,7 @@ export default function GenerateCardsSheetContent({
                   </label>
                   <span className="tiny muted">
                     {sourceDisplay(source).label}
-                    {paged ? ` · ${source.pageCount} pages` : source.meta ? ` · ${source.meta}` : ""}
+                    {paged ? ` · ${source.pageCount} pages` : sourceMetaDisplay(source.meta) ? ` · ${sourceMetaDisplay(source.meta)}` : ""}
                   </span>
                   {isSelected && paged ? (
                     <div className="source-pick__controls">

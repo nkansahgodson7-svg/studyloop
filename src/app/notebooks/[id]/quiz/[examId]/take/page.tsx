@@ -113,12 +113,12 @@ export default function QuizTakePage() {
         await submitQuizAttempt(current.id);
         // The Overview shows the latest score, so do not serve a stale bundle.
         invalidateNotebook(notebookId);
-        if (auto) toast("Time is up — exam submitted");
+        if (auto) toast("Time is up — quiz submitted");
         router.replace(resultsHref(current.id));
       } catch (err) {
         submittedRef.current = false;
         setBusy(false);
-        toast((err as Error).message || "Could not submit the exam");
+        toast((err as Error).message || "Could not submit the quiz");
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,7 +171,7 @@ export default function QuizTakePage() {
   function confirmSubmit() {
     sheet.open(
       <SheetFrame
-        title="Submit the exam?"
+        title="Submit the quiz?"
         sub={unanswered > 0 ? `${unanswered} unanswered` : "All questions answered"}
         body={
           <p className="small">
@@ -212,11 +212,11 @@ export default function QuizTakePage() {
     }
     sheet.open(
       <SheetFrame
-        title="Leave the exam?"
+        title="Leave the quiz?"
         sub={`${answered} of ${items.length} answered`}
         body={
           <p className="small">
-            Your answers are saved on this attempt. You can resume from the exam page whenever you are ready.
+            Your answers are saved on this attempt. You can resume from the quiz page whenever you are ready.
           </p>
         }
         foot={
@@ -247,11 +247,11 @@ export default function QuizTakePage() {
           <button className="icon-btn" type="button" onClick={leave} aria-label="Back">
             <Icon name="back" />
           </button>
-          <span className="topbar__title grow">Mock exam</span>
+          <span className="topbar__title grow">Quiz</span>
         </div>
         <div className="px">
           <div className="empty">
-            <p className="h3">Couldn’t start the exam</p>
+            <p className="h3">Couldn’t start the quiz</p>
             <p className="small">{error}</p>
             <a className="btn btn--primary btn--sm" href={`/notebooks/${notebookId}?tab=quiz`}>
               Back to quizzes
@@ -269,10 +269,10 @@ export default function QuizTakePage() {
           <button className="icon-btn" type="button" onClick={leave} aria-label="Back">
             <Icon name="back" />
           </button>
-          <span className="topbar__title grow">Mock exam</span>
+          <span className="topbar__title grow">Quiz</span>
         </div>
         <div className="px stack--16" role="status" aria-busy="true">
-          <span className="sr-only">Preparing the exam…</span>
+          <span className="sr-only">Preparing the quiz…</span>
           <Skeleton height={12} width={120} />
           <Skeleton height={52} />
           <Skeleton height={180} radius="var(--r-lg)" />
@@ -287,7 +287,7 @@ export default function QuizTakePage() {
   return (
     <ScreenSection>
       <div className="topbar">
-        <button className="icon-btn" type="button" onClick={leave} aria-label="Back to exam">
+        <button className="icon-btn" type="button" onClick={leave} aria-label="Back to quiz">
           <Icon name="back" />
         </button>
         <span className="topbar__title grow">{exam.title}</span>
@@ -421,7 +421,7 @@ export default function QuizTakePage() {
                   <span className="spinner" /> Grading…
                 </>
               ) : (
-                "Submit exam"
+                "Submit quiz"
               )}
             </button>
           )}

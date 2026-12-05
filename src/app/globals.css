@@ -575,7 +575,9 @@ picture {
   padding: 20px;
 }
 
-.card--dark .muted {
+.card--dark .muted,
+.card--dark .eyebrow {
+  /* --muted on --brand-2 is about 2.4:1; this tint reaches about 6:1. */
   color: rgba(247, 243, 231, 0.68);
 }
 
@@ -4053,9 +4055,14 @@ picture {
 }
 
 .batch-group__summary {
+  /* The source name is what tells batches apart: give it two lines on a phone
+     instead of cutting it to "Lecture 4 — Organell…". */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 13.5px;
   font-weight: 550;
 }
