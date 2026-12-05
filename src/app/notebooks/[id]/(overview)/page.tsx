@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { Icon, TONES, plural } from "@/components/ui/icons";
-import { RowSkeletonList, Skeleton } from "@/components/ui/Skeleton";
 import { useSheet } from "@/components/ui/Sheet";
 import { useToast } from "@/components/ui/Toast";
 import { SheetFrame } from "@/components/ui/Sheet";
@@ -15,12 +14,12 @@ import GenerateCardsSheetContent from "@/components/notebook/GenerateCardsSheet"
 import SourcePreviewSheetContent from "@/components/notebook/SourcePreviewSheet";
 import ExamListPanel from "@/components/quiz/ExamListPanel";
 import { sourceDisplay, sourceMetaDisplay } from "@/lib/client/source-display";
-import { dueCount, loadNotebook, type NotebookBundle, type NotebookCard } from "@/lib/client/notebook-data";
+import { dueCount, loadNotebook, peekNotebook, type NotebookBundle, type NotebookCard } from "@/lib/client/notebook-data";
 import { scorePercent } from "@/lib/quiz";
 import { authRedirectFor } from "@/lib/client/api";
 import { startOptimisticNav } from "@/lib/client/optimistic-nav";
 import { notebookViewsCache, summaryCache } from "@/lib/client/cache";
-import { useSmartBack } from "@/lib/client/history";
+import { NotebookSkeleton, useNotebookBack } from "@/components/notebook/NotebookSkeleton";
 
 type Tab = "overview" | "chat" | "cards" | "quiz";
 
@@ -365,29 +364,14 @@ export default function NotebookScreen() {
   const sheet = useSheet();
   const { toast } = useToast();
   const id = Number(params.id);
-  const [bundle, setBundle] = useState<NotebookBundle | null>(null);
-  const [status, setStatus] = useState<LoadStatus>("loading");
+  // A bundle fetched at tap time (or on a recent visit) paints immediately.
+  const [bundle, setBundle] = useState<NotebookBundle | null>(() => (Number.isInteger(id) ? peekNotebook(id) : null));
+  const [status, setStatus] = useState<LoadStatus>(() => (bundle ? "ready" : "loading"));
   const requestedAddSource = useRef(search.get("addSource") === "1");
   const autoOpenedSource = useRef(false);
   const [tab, setTab] = useState<Tab>((search.get("tab") as Tab) || "overview");
 
-  const goBack = useSmartBack("/", (from) => {
-    if (
-      from.startsWith("/onboarding") ||
-      from.startsWith("/login") ||
-      from.startsWith("/signup") ||
-      from.startsWith("/change-password") ||
-      from.startsWith("/account-disabled")
-    ) {
-      return false;
-    }
-    // Chat and quiz screens are children of this notebook, never its parent;
-    // returning to them would make notebook back bounce into a child.
-    return (
-      !/^\/notebooks\/\d+\/chat(?:\/|$)/.test(from) &&
-      !/^\/notebooks\/\d+\/quiz(?:\/|$)/.test(from)
-    );
-  });
+  const goBack = useNotebookBack();
 
   useEffect(() => {
     const value = search.get("tab");
@@ -407,7 +391,7 @@ export default function NotebookScreen() {
       }
       // A silent refresh keeps what is already on screen; only a first load
       // swaps the page out for the skeleton.
-      if (!_silent) setStatus("loading");
+      if (!_silent && !peekNotebook(id)) setStatus("loading");
       try {
         // Silent refreshes follow a mutation, so they must bypass the cache.
         const next = await loadNotebook(id, { force: _silent });
@@ -554,50 +538,7 @@ export default function NotebookScreen() {
   }
 
   if (status === "loading") {
-    return (
-      <ScreenSection>
-        <div className="topbar">
-          <button className="icon-btn" type="button" onClick={goBack} aria-label="Back">
-            <Icon name="back" />
-          </button>
-          <span className="topbar__title grow">Notebook</span>
-        </div>
-        {/* Mirrors the overview layout (hero, segmented tabs, summary card,
-            sources) so the load reads as one screen settling in, not a jump
-            from a generic placeholder. */}
-        <div role="status" aria-busy="true">
-          <span className="sr-only">Opening notebook…</span>
-          <div className="nb-hero">
-            <Skeleton height={58} width={58} radius="18px" />
-            <div className="nb-hero__main">
-              <Skeleton height={24} width={168} radius="var(--r-sm)" />
-              <Skeleton height={11} width={132} />
-            </div>
-          </div>
-          <div className="px">
-            <div className="segmented">
-              <Skeleton height={44} radius="var(--r-pill)" />
-              <Skeleton height={44} radius="var(--r-pill)" />
-              <Skeleton height={44} radius="var(--r-pill)" />
-              <Skeleton height={44} radius="var(--r-pill)" />
-            </div>
-          </div>
-          <div className="tabpanel px stack--16">
-            <div className="card card--flat spread">
-              <div className="stack--6">
-                <Skeleton height={16} width={112} />
-                <Skeleton height={11} width={152} />
-              </div>
-              <Skeleton height={34} width={86} radius="var(--r-pill)" />
-            </div>
-            <div className="section-head">
-              <h2>Sources</h2>
-            </div>
-            <RowSkeletonList count={2} />
-          </div>
-        </div>
-      </ScreenSection>
-    );
+    return <NotebookSkeleton onBack={goBack} />;
   }
 
   if (!bundle) {

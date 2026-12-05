@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { rootPath } from "@/lib/navigation";
+import { prefetchNotebookForHref } from "./notebook-data";
 
 /**
  * Imperative store for in-flight route changes.
@@ -55,6 +56,7 @@ export function startOptimisticNav(href: string): void {
   if (pendingTarget === target) return;
   if (pendingTarget === null) pendingOrigin = rootPath(window.location.pathname);
   pendingTarget = target;
+  prefetchNotebookForHref(target);
   emit();
 }
 

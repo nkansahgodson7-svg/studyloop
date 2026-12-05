@@ -60,7 +60,8 @@ function normalize(bundle: NotebookBundle): NotebookBundle {
   };
 }
 
-function peekNotebook(id: number): NotebookBundle | null {
+/** The cached bundle if it is still fresh, so a screen can paint it without waiting. */
+export function peekNotebook(id: number): NotebookBundle | null {
   const entry = bundleCache.get(id);
   return entry && Date.now() - entry.at < BUNDLE_TTL_MS ? entry.value : null;
 }
@@ -100,4 +101,15 @@ export function invalidateNotebook(id: number): void {
 
 export function dueCount(cards: NotebookCard[], now = Date.now()): number {
   return cards.filter((card) => new Date(card.due).getTime() <= now).length;
+}
+
+/**
+ * Starts loading a notebook as soon as it is tapped, in parallel with the route
+ * change, instead of after the new screen mounts. Shares the request the page
+ * then makes, and never throws: the page reports errors itself.
+ */
+export function prefetchNotebookForHref(href: string): void {
+  const match = /^\/notebooks\/(\d+)(?:[?#]|$)/.exec(href);
+  if (!match) return;
+  void loadNotebook(Number(match[1])).catch(() => undefined);
 }

@@ -30,6 +30,10 @@ export function routeKey(pathname: string): string {
 export function directionFor(prev: string, next: string): NavDirection {
   if (!prev) return "none";
   if (routeKey(prev) === routeKey(next)) return "none";
+  // A new chat takes its real address once the first question creates it.
+  // It is the same screen, so nothing should animate.
+  const fromNew = /^\/notebooks\/(\d+)\/chat\/new$/.exec(rootPath(prev));
+  if (fromNew && new RegExp(`^/notebooks/${fromNew[1]}/chat/\\d+$`).test(rootPath(next))) return "none";
   const prevDepth = routeDepth(prev);
   const nextDepth = routeDepth(next);
   if (nextDepth > prevDepth) return "push";
