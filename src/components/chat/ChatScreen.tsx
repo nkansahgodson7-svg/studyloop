@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { GenerationProgress } from "@/components/ui/GenerationProgress";
 import { ScreenSection } from "@/components/ui/ScreenSection";
@@ -12,9 +12,9 @@ import { useSmartBack } from "@/lib/client/history";
 import { loadNotebook } from "@/lib/client/notebook-data";
 import {
   ChatRequestError,
-  clearConversationSeed,
+  createConversation,
+  deleteConversation,
   editQuestion,
-  getConversationSeed,
   loadConversation,
   regenerateAnswer,
   retryQuestion,
@@ -50,6 +50,25 @@ const SUGGESTIONS = [
   "Summarize this notebook in five points"
 ];
 
+/** Distance from the end that still counts as "reading the latest". */
+const STICK_GAP_PX = 90;
+/** The jump button appears only once the reader is clearly away from the end. */
+const SHOW_JUMP_GAP_PX = 240;
+
+/**
+ * Points the address bar at the conversation that was just created, without a
+ * route change: the screen, its stream and its scroll position stay as they
+ * are. Next.js syncs usePathname with a plain history.replaceState as long as
+ * its own internal markers are not passed back in.
+ */
+function adoptConversationUrl(notebookId: number, chatId: number): void {
+  const { __NA: _na, _N: _n, __PRIVATE_NEXTJS_INTERNALS_TREE: _tree, ...appState } = (window.history.state ?? {}) as Record<
+    string,
+    unknown
+  >;
+  window.history.replaceState(appState, "", `/notebooks/${notebookId}/chat/${chatId}`);
+}
+
 function describeError(error: unknown): string {
   if (error instanceof ChatRequestError) {
     if (error.status === 429) {
@@ -67,11 +86,17 @@ function describeError(error: unknown): string {
   return "Something went wrong. Try again.";
 }
 
+/**
+ * One chat. With `chatId` null it is a new chat: ready to type at once, and
+ * the conversation is only created when the first question is sent. Creating
+ * it up front made every "New chat" wait on the server, then hop to a second
+ * screen, and left an empty chat behind whenever nothing was asked.
+ */
 export default function ChatScreen({
   chatId,
   notebookId
 }: {
-  chatId: number;
+  chatId: number | null;
   notebookId: number;
 }) {
   const router = useRouter();
@@ -100,38 +125,37 @@ export default function ChatScreen({
   const messagesRef = useRef<ChatMessage[]>([]);
   const hasMoreRef = useRef(false);
   const loadOlderRef = useRef<() => Promise<void>>(async () => undefined);
+  // The conversation this screen talks to; set on creation for a new chat.
+  const idRef = useRef<number | null>(chatId);
+  // A tap on the jump button scrolls smoothly; its own scroll events must not
+  // bring the button back while it travels.
+  const jumpingRef = useRef(false);
 
   messagesRef.current = messages;
   hasMoreRef.current = hasMore;
 
-  // A chat created by the New chat screen arrives seeded, so this mount can
-  // paint immediately and only fetch the notebook metadata.
-  const seed = useMemo(() => getConversationSeed(chatId), [chatId]);
-
-  useEffect(() => {
-    if (!seed) return;
-    // Keep the seed through StrictMode's effect remount; drop it on real
-    // unmount so a later visit loads the conversation (and its messages).
-    return () => clearConversationSeed(seed.id);
-  }, [seed]);
+  const isDraft = chatId === null && conversation === null;
 
   const refresh = useCallback(async (): Promise<ChatDetail> => {
-    const detail = await loadConversation(chatId);
+    const id = idRef.current;
+    if (id === null) throw new Error("This chat has not been created yet.");
+    const detail = await loadConversation(id);
     setConversation(detail.conversation);
     setMessages(detail.messages);
     setHasMore(detail.hasMore);
     return detail;
-  }, [chatId]);
+  }, []);
 
   const loadOlder = useCallback(async () => {
     const oldest = messagesRef.current[0];
-    if (!oldest || !hasMoreRef.current || loadingOlderRef.current) return;
+    const id = idRef.current;
+    if (id === null || !oldest || !hasMoreRef.current || loadingOlderRef.current) return;
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     const scroller = scrollerRef.current;
     const previousHeight = scroller?.scrollHeight ?? 0;
     try {
-      const page = await loadConversation(chatId, oldest.id);
+      const page = await loadConversation(id, oldest.id);
       setMessages((prev) => [...page.messages, ...prev]);
       setHasMore(page.hasMore);
       requestAnimationFrame(() => {
@@ -145,13 +169,14 @@ export default function ChatScreen({
       loadingOlderRef.current = false;
       setLoadingOlder(false);
     }
-  }, [chatId]);
+  }, []);
 
   loadOlderRef.current = loadOlder;
 
   useEffect(() => {
     let cancelled = false;
-    setConversation(seed);
+    idRef.current = chatId;
+    setConversation(null);
     setMessages([]);
     setHasMore(false);
     setLoadError(null);
@@ -162,7 +187,7 @@ export default function ChatScreen({
     void (async () => {
       try {
         const notebookPromise = loadNotebook(notebookId).catch(() => null);
-        if (seed) {
+        if (chatId === null) {
           const notebook = await notebookPromise;
           if (cancelled) return;
           if (notebook) {
@@ -203,7 +228,7 @@ export default function ChatScreen({
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [chatId, notebookId, router, seed]);
+  }, [chatId, notebookId, router]);
 
   const quizGenerating = Boolean(stream?.quiz);
 
@@ -226,15 +251,32 @@ export default function ChatScreen({
     scrollerRef.current = scroller;
     const onScroll = () => {
       const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      stickRef.current = gap < 90;
-      setAtBottom(gap < 90);
+      if (jumpingRef.current) {
+        // Mid-jump: only arriving at the end changes anything.
+        if (gap < STICK_GAP_PX) jumpingRef.current = false;
+        return;
+      }
+      stickRef.current = gap < STICK_GAP_PX;
+      // Two thresholds, so the button does not blink on and off while an
+      // answer streams in near the end.
+      setAtBottom((was) => (was ? gap < SHOW_JUMP_GAP_PX : gap < STICK_GAP_PX));
       if (scroller.scrollTop < 70) {
         void loadOlderRef.current();
       }
     };
+    // Any touch or wheel input hands control back to the reader.
+    const stopJump = () => {
+      jumpingRef.current = false;
+    };
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
-  }, [conversation?.id]);
+    scroller.addEventListener("wheel", stopJump, { passive: true });
+    scroller.addEventListener("touchstart", stopJump, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("wheel", stopJump);
+      scroller.removeEventListener("touchstart", stopJump);
+    };
+  }, [conversation?.id, isDraft]);
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -256,7 +298,7 @@ export default function ChatScreen({
     seed: { userText: string | null; userMessageId: number | null },
     op: (handlers: StreamHandlers, signal: AbortSignal) => Promise<void>
   ) {
-    if (abortRef.current || !conversation) return;
+    if (abortRef.current || (!conversation && chatId !== null)) return;
     const controller = new AbortController();
     abortRef.current = controller;
     setTurnError(null);
@@ -320,11 +362,30 @@ export default function ChatScreen({
 
   function send(text: string) {
     const question = text.trim();
-    if (!question || stream || !conversation) return;
+    if (!question || stream) return;
+    if (conversation) {
+      setInput("");
+      void runTurn({ userText: question, userMessageId: null }, (handlers, signal) =>
+        sendQuestion(conversation.id, question, handlers, signal)
+      );
+      return;
+    }
+    if (chatId !== null) return;
+    // New chat: the question shows at once while the conversation is created,
+    // then streams like any other turn.
     setInput("");
-    void runTurn({ userText: question, userMessageId: null }, (handlers, signal) =>
-      sendQuestion(conversation.id, question, handlers, signal)
-    );
+    void runTurn({ userText: question, userMessageId: null }, async (handlers, signal) => {
+      const created = await createConversation(notebookId);
+      if (signal.aborted) {
+        // Stopped before anything was asked: leave no empty chat behind.
+        void deleteConversation(created.id).catch(() => undefined);
+        throw new DOMException("Stopped", "AbortError");
+      }
+      idRef.current = created.id;
+      setConversation(created);
+      adoptConversationUrl(notebookId, created.id);
+      await sendQuestion(created.id, question, handlers, signal);
+    });
   }
 
   function regenerate(messageId: number) {
@@ -361,11 +422,10 @@ export default function ChatScreen({
   }
 
   function openDrawer() {
-    if (!conversation) return;
     sheet.open(
       <ChatDrawer
         notebookId={notebookId}
-        currentId={conversation.id}
+        currentId={conversation?.id ?? -1}
         onOpen={(id) => {
           const href = `/notebooks/${notebookId}/chat/${id}`;
           startOptimisticNav(href);
@@ -411,7 +471,7 @@ export default function ChatScreen({
     );
   }
 
-  if (!conversation) {
+  if (!conversation && !isDraft) {
     return (
       <ScreenSection className="chat-screen">
         <div className="chat-head">
@@ -450,6 +510,7 @@ export default function ChatScreen({
   }
 
   const empty = messages.length === 0 && !stream;
+  const streamConversationId = conversation?.id ?? 0;
   const quickPlaceholder = hasSources ? "Ask about your sources…" : "Ask anything…";
 
   return (
@@ -460,7 +521,7 @@ export default function ChatScreen({
             <button className="icon-btn" type="button" onClick={goBack} aria-label="Back to notebook">
               <Icon name="back" />
             </button>
-            <div className="chat-head__title">{conversation.title}</div>
+            <div className="chat-head__title">{conversation?.title ?? "New chat"}</div>
             <button className="icon-btn" type="button" onClick={openDrawer} aria-label="Chat history">
               <Icon name="history" />
             </button>
@@ -524,7 +585,7 @@ export default function ChatScreen({
                 <MessageBubble
                   message={{
                     id: -1,
-                    conversationId: conversation.id,
+                    conversationId: streamConversationId,
                     role: "user",
                     content: stream.userText,
                     grounding: null,
@@ -565,7 +626,7 @@ export default function ChatScreen({
                 <MessageBubble
                   message={{
                     id: -2,
-                    conversationId: conversation.id,
+                    conversationId: streamConversationId,
                     role: "assistant",
                     content: stream.text,
                     grounding: stream.grounding,
@@ -598,22 +659,28 @@ export default function ChatScreen({
           <div ref={sentinelRef} className="chat-thread__end" />
         </div>
 
-        {!atBottom ? (
-          <button
-            type="button"
-            className="chat-jump"
-            aria-label="Jump to latest message"
-            onClick={() => {
-              stickRef.current = true;
-              setAtBottom(true);
-              sentinelRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-            }}
-          >
-            <Icon name="arrow" size={16} className="chat-jump__icon" />
-          </button>
-        ) : null}
-
         <div className="chat-compose">
+          {/* Lives inside the sticky composer, so it stays just above it. As a
+              direct child of the scrolling screen it was positioned against
+              the content, scrolled away with it, and showed up mid-thread. */}
+          {!atBottom ? (
+            <button
+              type="button"
+              className="chat-jump"
+              aria-label="Jump to latest message"
+              onClick={() => {
+                const scroller = scrollerRef.current;
+                stickRef.current = true;
+                setAtBottom(true);
+                if (!scroller) return;
+                jumpingRef.current = true;
+                const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                scroller.scrollTo({ top: scroller.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+              }}
+            >
+              <Icon name="arrow" size={16} className="chat-jump__icon" />
+            </button>
+          ) : null}
           <Composer
             value={input}
             onChange={setInput}

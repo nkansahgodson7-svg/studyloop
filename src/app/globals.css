@@ -4224,6 +4224,10 @@ picture {
 .chat-screen {
   display: flex;
   flex-direction: column;
+  /* Sticky offsets are measured inside the scroller's padding, so the screen's
+     usual bottom padding floated the composer 26px up with the thread
+     scrolling past underneath it. The composer pads for the safe area itself. */
+  padding-bottom: 0;
 }
 
 .chat-shell {
@@ -4958,15 +4962,17 @@ picture {
   background: var(--surface-2);
 }
 
+/* Positioned against .chat-compose (sticky, so a containing block that stays
+   at the bottom of the viewport), just above the input. */
 .chat-jump {
   position: absolute;
-  bottom: calc(104px + env(safe-area-inset-bottom));
+  bottom: calc(100% - 6px);
   left: 50%;
   z-index: 6;
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border: 1px solid var(--line);
   border-radius: var(--r-pill);
   background: var(--surface);
@@ -4974,6 +4980,13 @@ picture {
   box-shadow: var(--shadow-float);
   cursor: pointer;
   transform: translateX(-50%);
+}
+
+/* 48px touch target around the 40px circle. */
+.chat-jump::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 
 .chat-jump__icon {

@@ -53,9 +53,14 @@ export default function ChatListPanel({
     void load();
   }, [load]);
 
+  // Prefetch the new-chat screen's shell so the button opens it on tap.
+  useEffect(() => {
+    router.prefetch(`/notebooks/${notebookId}/chat/new`);
+  }, [notebookId, router]);
+
   function startChat() {
-    // The new-chat route paints the chat frame while the server creates the
-    // conversation, so the click never waits on the network.
+    // The new-chat screen is ready to type in at once; the conversation is
+    // only created when the first question is sent.
     const href = `/notebooks/${notebookId}/chat/new`;
     startOptimisticNav(href);
     router.push(href);
