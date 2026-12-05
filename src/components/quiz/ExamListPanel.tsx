@@ -59,7 +59,7 @@ export default function ExamListPanel({
         sources={sources}
         onCreated={(examId) => {
           sheet.close();
-          toast("Mock exam ready");
+          toast("Quiz ready");
           void load();
           const href = `/notebooks/${notebookId}/quiz/${examId}`;
           startOptimisticNav(href);
@@ -73,8 +73,8 @@ export default function ExamListPanel({
     <div className="stack--16">
       <div className="card card--flat spread">
         <div>
-          <p className="h3">{exams ? plural(exams.length, "mock exam") : "Mock exams"}</p>
-          <p className="small muted">Exam-mode practice with a score and topic breakdown</p>
+          <p className="h3">{exams ? plural(exams.length, "quiz", "quizzes") : "Quizzes"}</p>
+          <p className="small muted">Timed practice with a score and topic breakdown</p>
         </div>
         <button
           className="btn btn--sm btn--primary"
@@ -82,13 +82,13 @@ export default function ExamListPanel({
           onClick={openGenerate}
           style={{ flex: "none", whiteSpace: "nowrap" }}
         >
-          <Icon name="plus" size={15} /> New exam
+          <Icon name="plus" size={15} /> New quiz
         </button>
       </div>
 
       {error ? (
         <div className="empty" style={{ borderStyle: "solid", background: "var(--surface)" }}>
-          <p className="h3">Couldn’t load exams</p>
+          <p className="h3">Couldn’t load quizzes</p>
           <p className="small">{error}</p>
           <button className="btn btn--secondary btn--sm" type="button" onClick={() => void load()}>
             Try again
@@ -98,13 +98,13 @@ export default function ExamListPanel({
         <RowSkeletonList count={2} />
       ) : exams.length === 0 ? (
         <div className="empty">
-          <Icon name="review" size={26} />
-          <p className="h3">No mock exams yet</p>
+          <Icon name="quiz" size={26} />
+          <p className="h3">No quizzes yet</p>
           <p className="small">
             Generate one from your sources: questions, a timer if you want it, and a graded review at the end.
           </p>
           <button className="btn btn--primary btn--sm" type="button" onClick={openGenerate}>
-            Generate a mock exam
+            Generate a quiz
           </button>
         </div>
       ) : (
@@ -119,7 +119,7 @@ export default function ExamListPanel({
                 onClick={optimisticLinkClick(href)}
               >
                 <span className="row__tile tone-sky" aria-hidden="true">
-                  <Icon name="review" size={18} />
+                  <Icon name="quiz" size={18} />
                 </span>
                 <span className="row__main">
                   <span className="row__title">{exam.title}</span>

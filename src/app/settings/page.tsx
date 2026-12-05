@@ -113,9 +113,11 @@ export default function SettingsPage() {
             <p className="profile__name">{me ? name : <Skeleton height={14} width={120} />}</p>
             <p className="profile__mail">{me?.email ?? "…"}</p>
           </div>
-          <span className="chip chip--brand">
-            <Icon name="flame" size={13} /> {summary?.streak ?? 0} day
-          </span>
+          {summary && summary.streak > 0 ? (
+            <span className="chip chip--brand">
+              <Icon name="flame" size={13} /> {summary.streak}-day streak
+            </span>
+          ) : null}
         </div>
 
         <section className="stack--8">
@@ -173,7 +175,7 @@ export default function SettingsPage() {
           </div>
           <button className="setting-row" type="button" onClick={openKeySheet}>
             <span className="setting-row__icon">
-              <Icon name="key" size={18} />
+              <Icon name="sparkle" size={18} />
             </span>
             <span className="setting-row__main">
               <span className="setting-row__title">AI key</span>
@@ -257,7 +259,7 @@ export default function SettingsPage() {
         ) : null}
 
         <button
-          className="btn btn--danger btn--block"
+          className="btn btn--secondary btn--block"
           type="button"
           disabled={signingOut}
           aria-busy={signingOut}

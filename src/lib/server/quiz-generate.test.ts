@@ -221,7 +221,7 @@ describe('quizGenerate()', () => {
     const body = await res.json();
     expect(body.generated).toBe(10);
     expect(body.truncated).toBe(false);
-    expect(body.exam.title).toContain('Mock exam');
+    expect(body.exam.title).toContain('Quiz');
     expect(body.items).toHaveLength(10);
     expect(calls).toBe(2);
     expect(body.items.some((item: { kind: string }) => item.kind === 'multi')).toBe(true);

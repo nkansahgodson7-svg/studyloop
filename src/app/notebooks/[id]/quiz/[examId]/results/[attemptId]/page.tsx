@@ -127,7 +127,7 @@ export default function QuizResultsPage() {
       await submitQuizAttempt(result.attempt.id);
       invalidateNotebook(notebookId);
       await load();
-      toast("Exam graded");
+      toast("Quiz graded");
     } catch (err) {
       toast((err as Error).message);
     } finally {
@@ -167,7 +167,7 @@ export default function QuizResultsPage() {
           <span className="topbar__title grow">Results</span>
         </div>
         <div className="px stack--16" role="status" aria-busy="true">
-          <span className="sr-only">Scoring the exam…</span>
+          <span className="sr-only">Scoring the quiz…</span>
           <Skeleton height={132} radius="var(--r-lg)" />
           <Skeleton height={88} />
           <Skeleton height={180} />
@@ -182,7 +182,7 @@ export default function QuizResultsPage() {
   return (
     <ScreenSection>
       <div className="topbar">
-        <button className="icon-btn" type="button" onClick={goBack} aria-label="Back to exam">
+        <button className="icon-btn" type="button" onClick={goBack} aria-label="Back to quiz">
           <Icon name="back" />
         </button>
         <span className="topbar__title grow">Results</span>

@@ -102,7 +102,8 @@ export default function HomePage() {
                   loop unbroken.
                 </h2>
                 <p className="hero__stat">
-                  <Icon name="flame" size={15} /> {plural(summary.streak, "day")} streak
+                  <Icon name="flame" size={15} />{" "}
+                  {summary.streak > 0 ? `${summary.streak}-day streak` : "Review today to start a streak"}
                 </p>
               </div>
               <Ring pct={summary.mastery / 100} size={96} label="mastery" />
@@ -155,7 +156,7 @@ export default function HomePage() {
                       <span className="row__title">{notebook.title}</span>
                       <span className="row__meta">
                         {plural(view.sources, "source")} · {plural(view.cards, "card")}
-                        {view.lastQuiz ? ` · mock ${Math.round(view.lastQuiz.score * 100)}%` : ""}
+                        {view.lastQuiz ? ` · quiz ${Math.round(view.lastQuiz.score * 100)}%` : ""}
                       </span>
                     </span>
                     <span className="row__trail">

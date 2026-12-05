@@ -14,7 +14,7 @@ import { NotebookMenuSheet } from "@/components/notebook/NotebookMenuSheet";
 import GenerateCardsSheetContent from "@/components/notebook/GenerateCardsSheet";
 import SourcePreviewSheetContent from "@/components/notebook/SourcePreviewSheet";
 import ExamListPanel from "@/components/quiz/ExamListPanel";
-import { sourceDisplay } from "@/lib/client/source-display";
+import { sourceDisplay, sourceMetaDisplay } from "@/lib/client/source-display";
 import { dueCount, loadNotebook, type NotebookBundle, type NotebookCard } from "@/lib/client/notebook-data";
 import { scorePercent } from "@/lib/quiz";
 import { authRedirectFor } from "@/lib/client/api";
@@ -72,6 +72,44 @@ function DeleteNotebookSheet({ title, onConfirm }: { title: string; onConfirm: (
   );
 }
 
+function DeleteSourceSheet({ title, onConfirm }: { title: string; onConfirm: () => Promise<void> }) {
+  const [deleting, setDeleting] = useState(false);
+
+  return (
+    <SheetFrame
+      title="Delete source"
+      sub={title}
+      body={
+        <p className="small text-pretty" style={{ color: "var(--ink-2)" }}>
+          Chat and new cards will stop using it. Flashcards already made from it stay in this notebook. It cannot be
+          undone.
+        </p>
+      }
+      foot={
+        <button
+          className="btn btn--danger btn--block"
+          type="button"
+          disabled={deleting}
+          aria-busy={deleting}
+          onClick={() => {
+            if (deleting) return;
+            setDeleting(true);
+            void onConfirm().finally(() => setDeleting(false));
+          }}
+        >
+          {deleting ? (
+            <>
+              <span className="spinner" /> Deleting…
+            </>
+          ) : (
+            "Delete source"
+          )}
+        </button>
+      }
+    />
+  );
+}
+
 function SourceRowView({
   source,
   notebookId,
@@ -82,25 +120,22 @@ function SourceRowView({
   onDelete: () => void;
 }) {
   const { toast } = useToast();
-  const { open } = useSheet();
-  const [deleting, setDeleting] = useState(false);
+  const { open, close } = useSheet();
+  const display = sourceDisplay(source);
+  const meta = sourceMetaDisplay(source.meta);
 
   async function remove() {
-    if (deleting) return;
-    if (!confirm("Delete this source?")) return;
-    setDeleting(true);
     try {
       const res = await fetch(`/api/notebooks/${notebookId}/sources/${source.id}`, { method: "DELETE" });
       if (res.ok || res.status === 404) {
+        close();
         toast("Source deleted");
         onDelete();
       } else {
-        toast("Could not delete source");
+        toast("Could not delete the source. Try again.");
       }
     } catch {
-      toast("Could not delete source");
-    } finally {
-      setDeleting(false);
+      toast("Could not reach StudyLoop. Check your connection and try again.");
     }
   }
 
@@ -111,18 +146,18 @@ function SourceRowView({
         type="button"
         onClick={() => open(<SourcePreviewSheetContent notebookId={notebookId} source={source} />)}
       >
-        <span className={`row__tile ${sourceDisplay(source).tone}`}>
-          <Icon name={sourceDisplay(source).glyph} size={21} />
+        <span className={`row__tile ${display.tone}`}>
+          <Icon name={display.glyph} size={21} />
         </span>
         <span className="row__main">
           <span className="row__title">{source.title}</span>
           <span className="row__meta">
             <span className="source-row__sub">
-              {sourceDisplay(source).label}
-              {source.meta ? (
+              {display.label}
+              {meta ? (
                 <>
                   <span className="dot" />
-                  {source.meta}
+                  {meta}
                 </>
               ) : null}
             </span>
@@ -132,12 +167,11 @@ function SourceRowView({
       <button
         className="icon-btn icon-btn--outline"
         type="button"
-        aria-label={deleting ? "Deleting source" : "Delete source"}
-        aria-busy={deleting}
-        disabled={deleting}
-        onClick={() => void remove()}
+        aria-label={`Delete ${source.title}`}
+        title="Delete source"
+        onClick={() => open(<DeleteSourceSheet title={source.title} onConfirm={remove} />)}
       >
-        {deleting ? <span className="spinner" /> : <Icon name="trash" size={16} />}
+        <Icon name="trash" size={16} />
       </button>
     </div>
   );
@@ -145,21 +179,24 @@ function SourceRowView({
 
 function CardRowView({ card }: { card: NotebookCard }) {
   const due = new Date(card.due).getTime() - Date.now();
+  // Short chip text, full words for screen readers and the tooltip.
   const state =
     due <= 0
-      ? { text: "Due", cls: "" }
+      ? { text: "Due", label: "Due now", cls: "" }
       : due < 3600000
-        ? { text: `${Math.ceil(due / 60000)}m`, cls: "badge--neutral" }
+        ? { text: `in ${Math.ceil(due / 60000)}m`, label: `Due in ${plural(Math.ceil(due / 60000), "minute")}`, cls: "badge--neutral" }
         : due < 86400000
-          ? { text: `${Math.round(due / 3600000)}h`, cls: "badge--neutral" }
-          : { text: `${Math.round(due / 86400000)}d`, cls: "badge--neutral" };
+          ? { text: `in ${Math.round(due / 3600000)}h`, label: `Due in ${plural(Math.round(due / 3600000), "hour")}`, cls: "badge--neutral" }
+          : { text: `in ${Math.round(due / 86400000)}d`, label: `Due in ${plural(Math.round(due / 86400000), "day")}`, cls: "badge--neutral" };
   return (
     <div className="card-row">
       <div className="card-row__body">
         <p className="card-row__front">{card.front}</p>
         <p className="card-row__back">{card.back}</p>
       </div>
-      <span className={`card-row__state badge ${state.cls}`}>{state.text}</span>
+      <span className={`card-row__state badge ${state.cls}`} title={state.label} aria-label={state.label}>
+        {state.text}
+      </span>
     </div>
   );
 }
@@ -261,8 +298,13 @@ function CardsPanelView({
         <h2>Flashcards</h2>
         <span className="badge badge--neutral">{plural(bundle.cards.length, "card")}</span>
       </div>
-      <button className="btn btn--ai btn--block" type="button" onClick={onGenerate}>
-        Generate from sources
+      {/* Once cards exist, Review is this tab's one loud action; generating more is secondary. */}
+      <button
+        className={`btn btn--block ${bundle.cards.length === 0 ? "btn--ai" : "btn--secondary"}`}
+        type="button"
+        onClick={onGenerate}
+      >
+        <Icon name="sparkle" size={16} /> Generate from sources
       </button>
       {bundle.cards.length === 0 ? (
         <div className="empty">
@@ -709,15 +751,17 @@ function OverviewPanelView({
       </div>
 
       {bundle.lastQuiz ? (
-        <button className="row" type="button" onClick={onQuiz} aria-label="Open mock exams">
+        <button className="row" type="button" onClick={onQuiz}>
           <span className="row__tile tone-sky" aria-hidden="true">
-            <Icon name="review" size={18} />
+            <Icon name="quiz" size={18} />
           </span>
           <span className="row__main">
             <span className="row__title">{bundle.lastQuiz.title}</span>
             <span className="row__meta">
-              Latest mock exam · {scorePercent(bundle.lastQuiz.score)}%{" "}
-              {bundle.lastQuiz.at ? `· ${new Date(bundle.lastQuiz.at).toLocaleDateString()}` : ""}
+              Latest quiz · {scorePercent(bundle.lastQuiz.score)}%{" "}
+              {bundle.lastQuiz.at
+                ? `· ${new Date(bundle.lastQuiz.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+                : ""}
             </span>
           </span>
           <span className="row__trail">
