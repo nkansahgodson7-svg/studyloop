@@ -75,7 +75,7 @@ export default function QuizExamPage() {
     if (!data) return;
     sheet.open(
       <SheetFrame
-        title="Delete this exam?"
+        title="Delete this quiz?"
         sub={data.exam.title}
         body={
           <p className="small">
@@ -92,12 +92,12 @@ export default function QuizExamPage() {
                   try {
                     await deleteQuiz(examId);
                     sheet.close();
-                    toast("Exam deleted");
+                    toast("Quiz deleted");
                     const href = `/notebooks/${notebookId}?tab=quiz`;
                     startOptimisticNav(href);
                     router.replace(href);
                   } catch {
-                    toast("Could not delete exam");
+                    toast("Could not delete the quiz. Try again.");
                   }
                 })();
               }}
@@ -120,10 +120,10 @@ export default function QuizExamPage() {
           <button className="icon-btn" type="button" onClick={goBack} aria-label="Back">
             <Icon name="back" />
           </button>
-          <span className="topbar__title grow">Mock exam</span>
+          <span className="topbar__title grow">Quiz</span>
         </div>
         <div className="px stack--16" role="status" aria-busy="true">
-          <span className="sr-only">Opening exam…</span>
+          <span className="sr-only">Opening quiz…</span>
           <div className="nb-hero">
             <Skeleton height={58} width={58} radius="18px" />
             <div className="nb-hero__main">
@@ -149,7 +149,7 @@ export default function QuizExamPage() {
         </div>
         <div className="px">
           <div className="empty">
-            <p className="h3">{status === "missing" ? "Exam not found" : "Couldn’t open this exam"}</p>
+            <p className="h3">{status === "missing" ? "Quiz not found" : "Couldn’t open this quiz"}</p>
             <p className="small">
               {status === "missing" ? "It may have been deleted." : error ?? "Check your connection and try again."}
             </p>
@@ -179,7 +179,7 @@ export default function QuizExamPage() {
         <button className="icon-btn" type="button" onClick={goBack} aria-label="Back">
           <Icon name="back" />
         </button>
-        <span className="topbar__title grow">Mock exam</span>
+        <span className="topbar__title grow">Quiz</span>
         <button
           className="btn btn--sm btn--primary"
           type="button"
@@ -188,7 +188,7 @@ export default function QuizExamPage() {
         >
           <Icon name="play" size={14} /> {ctaShort}
         </button>
-        <button className="icon-btn" type="button" onClick={confirmDelete} aria-label="Delete exam">
+        <button className="icon-btn" type="button" onClick={confirmDelete} aria-label="Delete quiz">
           <Icon name="trash" size={19} />
         </button>
       </div>
@@ -230,7 +230,7 @@ export default function QuizExamPage() {
           {data.attempts.length === 0 ? (
             <div className="empty">
               <p className="h3">No attempts yet</p>
-              <p className="small">Start the exam to get a score and a question-by-question review.</p>
+              <p className="small">Start the quiz to get a score and a question-by-question review.</p>
             </div>
           ) : (
             <div className="rows">

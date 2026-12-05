@@ -262,7 +262,7 @@ export interface QuizGenerateDeps {
   onEvent?: (event: QuizGenerateEvent) => void;
 }
 
-function titleFor(focus: string, sourceSummary: string, prefix = 'Mock exam'): string {
+function titleFor(focus: string, sourceSummary: string, prefix = 'Quiz'): string {
   const base = focus.trim().length > 0 ? focus.trim() : sourceSummary;
   return `${prefix} · ${base}`.slice(0, 80);
 }

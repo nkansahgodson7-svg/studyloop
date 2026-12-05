@@ -1,7 +1,7 @@
 "use client";
 
 import { Icon } from "@/components/ui/icons";
-import { sourceDisplay } from "@/lib/client/source-display";
+import { sourceDisplay, sourceMetaDisplay } from "@/lib/client/source-display";
 import { useEffect, useState, type ReactNode } from "react";
 import { SheetFrame } from "@/components/ui/Sheet";
 import { getJson } from "@/lib/client/api";
@@ -194,7 +194,7 @@ export default function SourcePreviewSheetContent({
     body = <div className="source-preview__text">{detail.pages.join("\n\n")}</div>;
   }
 
-  const sub = [sourceDisplay(source).label, source.meta].filter(Boolean).join(" · ");
+  const sub = [sourceDisplay(source).label, sourceMetaDisplay(source.meta)].filter(Boolean).join(" · ");
 
   return <SheetFrame title={source.title} sub={sub || undefined} body={body} />;
 }

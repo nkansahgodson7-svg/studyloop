@@ -11,8 +11,8 @@ type Kind = "pdf" | "ppt" | "docx" | "web" | "text" | "youtube";
 
 const KINDS: Array<{ kind: Kind; title: string; sub: string; glyph: string; tone: string }> = [
   { kind: "pdf", title: "PDF", sub: "Lecture slides, textbook chapters", glyph: "file", tone: "tone-butter" },
-  { kind: "ppt", title: "PowerPoint", sub: "Slides (.ppt, .pptx)", glyph: "file", tone: "tone-butter" },
-  { kind: "docx", title: "Word document", sub: "Notes and handouts (.docx)", glyph: "file", tone: "tone-rose" },
+  { kind: "ppt", title: "PowerPoint", sub: "Slides (.ppt, .pptx)", glyph: "slides", tone: "tone-rose" },
+  { kind: "docx", title: "Word document", sub: "Notes and handouts (.docx)", glyph: "doc", tone: "tone-sky" },
   { kind: "web", title: "Web page", sub: "An article or reference page", glyph: "globe", tone: "tone-lilac" },
   { kind: "text", title: "Paste text", sub: "Notes, summaries, transcripts", glyph: "text", tone: "tone-sage" },
   { kind: "youtube", title: "YouTube", sub: "Transcript from a lecture link", glyph: "play", tone: "tone-sky" }

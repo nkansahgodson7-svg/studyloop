@@ -153,7 +153,7 @@ export default function GenerateExamSheetContent({
 
   const progressBody = (
     <GenerationProgress
-      title="Writing your exam"
+      title="Writing your quiz"
       unit="questions"
       written={written}
       total={progressTotal || count}
@@ -164,15 +164,15 @@ export default function GenerateExamSheetContent({
           label: "Write and check the questions",
           state: phase === "writing" ? "active" : phase === "saving" ? "done" : "waiting"
         },
-        { label: "Save the exam", state: phase === "saving" ? "active" : "waiting" }
+        { label: "Save the quiz", state: phase === "saving" ? "active" : "waiting" }
       ]}
-      hint="Usually 15–30 seconds. The exam is saved as soon as it is ready."
+      hint="Usually 15–30 seconds. The quiz is saved as soon as it is ready."
     />
   );
 
   return (
     <SheetFrame
-      title="New mock exam"
+      title="New quiz"
       sub={`${sources.length} ${sources.length === 1 ? "source" : "sources"} in this notebook`}
       formId="generateExamForm"
       onSubmit={() => void submit()}
@@ -276,7 +276,7 @@ export default function GenerateExamSheetContent({
                 checked={timed}
                 onChange={(event) => setTimed(event.target.checked)}
               />
-              <span className="grow small">Timed mock exam</span>
+              <span className="grow small">Timed quiz</span>
               <Icon name="clock" size={16} />
             </label>
             {timed ? (
@@ -328,7 +328,7 @@ export default function GenerateExamSheetContent({
                 {phase === "reading"
                   ? "Reading sources…"
                   : phase === "saving"
-                    ? "Saving exam…"
+                    ? "Saving quiz…"
                     : "Writing questions…"}
               </>
             ) : error ? (
@@ -338,7 +338,7 @@ export default function GenerateExamSheetContent({
             )}
           </button>
           {busy ? (
-            <p className="tiny muted center">Keep this sheet open — the exam opens when it is ready.</p>
+            <p className="tiny muted center">Keep this sheet open — the quiz opens when it is ready.</p>
           ) : (
             <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={close}>
               Cancel

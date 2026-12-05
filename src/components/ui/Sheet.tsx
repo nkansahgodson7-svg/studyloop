@@ -50,9 +50,19 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       requestAnimationFrame(() => {
         const panel = rootRef.current?.querySelector<HTMLElement>(".sheet-panel");
         if (!panel) return;
-        const target = panel.querySelector<HTMLElement>(
-          'input:not([type="file"]):not([type="hidden"]), textarea, .kind, button'
-        );
+        // Checked in priority order: a selector list would return whichever
+        // match comes first in the DOM, which is the header's close button.
+        const priorities = [
+          'input:not([type="file"]):not([type="hidden"]), textarea',
+          ".kind.is-selected, .kind",
+          // Confirm sheets land on Close, never on their destructive button.
+          "button"
+        ];
+        let target: HTMLElement | null = null;
+        for (const selector of priorities) {
+          target = panel.querySelector<HTMLElement>(selector);
+          if (target) break;
+        }
         if (target) target.focus({ preventScroll: true });
       });
     };
