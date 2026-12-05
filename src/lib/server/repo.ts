@@ -344,6 +344,12 @@ export async function deleteUser(db: Client, userId: number): Promise<boolean> {
     { sql: `DELETE FROM review_log WHERE card_id IN (${cardFilter})`, args: [userId] },
     { sql: `DELETE FROM reviews WHERE card_id IN (${cardFilter})`, args: [userId] },
     {
+      sql: `DELETE FROM artifact_versions
+            WHERE artifact_id IN (SELECT id FROM artifacts WHERE notebook_id IN (${notebookFilter}))`,
+      args: [userId]
+    },
+    { sql: `DELETE FROM artifacts WHERE notebook_id IN (${notebookFilter})`, args: [userId] },
+    {
       sql: `DELETE FROM chat_messages
             WHERE conversation_id IN (
               SELECT id FROM chat_conversations WHERE notebook_id IN (${notebookFilter})

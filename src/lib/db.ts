@@ -137,6 +137,33 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+-- Study material the tutor writes during a chat (guides, notes, sheets,
+-- tables), saved to the notebook with every version kept.
+CREATE TABLE IF NOT EXISTS artifacts (
+  id INTEGER PRIMARY KEY,
+  notebook_id INTEGER NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+  conversation_id INTEGER REFERENCES chat_conversations(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('guide', 'notes', 'sheet', 'table')),
+  title TEXT NOT NULL,
+  current_version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS artifact_versions (
+  id INTEGER PRIMARY KEY,
+  artifact_id INTEGER NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  sources TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'complete' CHECK (status IN ('complete', 'stopped')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (artifact_id, version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_artifacts_notebook ON artifacts(notebook_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_artifacts_conversation ON artifacts(conversation_id, updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS schema_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -521,6 +548,18 @@ export async function applySchema(db: Client): Promise<void> {
     await db.execute(
       'ALTER TABLE chat_messages ADD COLUMN quiz_exam_id INTEGER REFERENCES quiz_exams(id) ON DELETE SET NULL'
     );
+  } catch {
+    // column already exists
+  }
+  try {
+    await db.execute(
+      'ALTER TABLE chat_messages ADD COLUMN artifact_id INTEGER REFERENCES artifacts(id) ON DELETE SET NULL'
+    );
+  } catch {
+    // column already exists
+  }
+  try {
+    await db.execute('ALTER TABLE chat_messages ADD COLUMN artifact_version INTEGER');
   } catch {
     // column already exists
   }

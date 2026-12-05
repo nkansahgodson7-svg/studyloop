@@ -5,6 +5,8 @@ import { Icon } from "@/components/ui/icons";
 import type { ChatMessage } from "@/lib/client/chat";
 import Markdown from "./Markdown";
 import ChatQuiz from "./ChatQuiz";
+import ArtifactCard from "./ArtifactCard";
+import { plainPreview } from "@/lib/client/artifacts";
 import SourcesUsed from "./SourcesUsed";
 
 export function groundingLabel(grounding: ChatMessage["grounding"]): string | null {
@@ -22,6 +24,7 @@ function timeLabel(iso: string): string {
 
 export default function MessageBubble({
   message,
+  notebookId,
   streaming = false,
   busy = false,
   error = null,
@@ -30,6 +33,8 @@ export default function MessageBubble({
   onEdit
 }: {
   message: ChatMessage;
+  /** Needed to link an artifact card to its page. */
+  notebookId?: number;
   streaming?: boolean;
   busy?: boolean;
   error?: string | null;
@@ -158,9 +163,19 @@ export default function MessageBubble({
             <span className="msg__badge">Stopped</span>
           </div>
         ) : null}
+        {message.artifact && notebookId != null ? (
+          <ArtifactCard
+            notebookId={notebookId}
+            id={message.artifact.id}
+            kind={message.artifact.kind}
+            title={message.artifact.title}
+            version={message.artifact.version}
+            preview={plainPreview(message.artifact.preview)}
+          />
+        ) : null}
         {hasText ? (
           <Markdown text={message.content} />
-        ) : streaming ? (
+        ) : streaming && !message.artifact ? (
           <div className="msg__body">
             <span className="msg__status" role="status">
               <Icon name="clock" size={14} />

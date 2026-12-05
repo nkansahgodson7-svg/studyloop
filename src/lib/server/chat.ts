@@ -22,7 +22,18 @@ import {
   type SourceRef
 } from './conversations';
 import { generateConversationTitle } from './chat-title';
-import { maybeQuizTurn } from './chat-quiz';
+import { maybeQuizTurn, quizRecently, writeInlineQuiz } from './chat-quiz';
+import {
+  addArtifactVersion,
+  ARTIFACT_KIND_LABELS,
+  ArtifactSplitter,
+  artifactPromptContext,
+  cleanArtifactTitle,
+  createArtifact,
+  getArtifact,
+  isArtifactKind,
+  type ArtifactKind
+} from './artifacts';
 import type { QuizGenerateDeps } from './quiz-generate';
 
 export { CHAT_QUESTION_MAX };
@@ -80,10 +91,23 @@ export const GROUNDING_RULES = [
   'The first line must be exactly: [[grounding:sources|general|mixed]] [[used:1,3]]',
   '- sources: the answer comes from the excerpts; general: from general knowledge; mixed: both.',
   '- used lists the excerpt numbers you actually relied on (leave empty when general).',
-  'The answer itself starts on the second line and never contains another control marker.'
+  '- Optionally end that first line with [[quiz:topic]] (topic: 2-6 words) and the app will attach a short interactive quiz on that topic after your answer.',
+  '  Add it only when a quiz clearly helps right now: you are writing a study guide, summary or revision notes, or the student has worked through one topic over several questions and is ready to check their understanding.',
+  '  Most answers do not get one. Never for small talk, a quick lookup, or when the student asked not to be quizzed. When you add it, do not also write practice questions in the answer; end with one short sentence saying a quiz follows.',
+  'The answer itself starts on the second line and never contains another control marker (except the [[chat]] line of an artifact).',
+  '',
+  'Artifacts (study material the student keeps):',
+  '- When the student asks for something to keep and reuse (a study guide, revision notes, a summary, a cheat or formula sheet, or a comparison table), write it as an artifact instead of a chat answer.',
+  '- To create one, end the first line with [[artifact:KIND|Title]]: KIND is guide, notes, sheet or table; Title is a short title (under 60 characters).',
+  '- Then write the complete document in Markdown, with headings. After it, write a line containing only [[chat]] and then one or two sentences for the chat: what you made and anything you left out.',
+  '- To change an artifact listed under "Artifacts already in this chat", end the first line with [[artifact-update:ID]] instead and write the complete new version, then [[chat]] and a short note of what changed.',
+  '- Never use an artifact for explanations, short answers or follow-up questions. Use at most one artifact marker per reply.'
 ].join('\n');
 
-export function buildSystemPrompt(items: PromptExcerpt[]): string {
+export function buildSystemPrompt(
+  items: PromptExcerpt[],
+  options: { allowQuiz?: boolean; artifacts?: string } = {}
+): string {
   const excerpts = items
     .map((item) => `[${item.n}] (${item.sourceTitle}) ${item.text}`)
     .join('\n');
@@ -95,7 +119,11 @@ export function buildSystemPrompt(items: PromptExcerpt[]): string {
     items.length > 0 ? '<excerpts>' : '<excerpts>(none retrieved)</excerpts>',
     ...(items.length > 0 ? [excerpts, '</excerpts>'] : []),
     '',
-    'If no excerpts are relevant, set grounding to general and answer from knowledge.'
+    'If no excerpts are relevant, set grounding to general and answer from knowledge.',
+    ...(options.allowQuiz === false
+      ? ['A quiz was given in this chat moments ago: do not add [[quiz:...]] this time.']
+      : []),
+    ...(options.artifacts ? ['', options.artifacts] : [])
   ].join('\n');
 }
 
@@ -117,21 +145,57 @@ export function buildUserPrompt(items: PromptExcerpt[], question: string): strin
 export interface GroundingControl {
   label: Grounding;
   used: number[];
+  /** Topic of a quiz the model wants attached after the answer. */
+  quiz: string | null;
+  /** A new artifact the reply writes instead of a chat answer. */
+  artifact: { kind: ArtifactKind; title: string } | null;
+  /** Id of an existing artifact the reply rewrites. */
+  artifactUpdate: number | null;
 }
 
-const CONTROL_RE =
-  /^\s*\[\[grounding:(sources|general|mixed)\]\]\s*(?:\[\[used:([0-9,\s]*)\]\])?\s*$/i;
+const CONTROL_HEAD_RE = /^\[\[grounding:(sources|general|mixed)\]\]/i;
+const CONTROL_TOKEN_RE = /\[\[([a-z-]+):([^\]\n]{0,160})\]\]/gi;
 
 export function parseControlLine(line: string): GroundingControl | null {
-  const match = CONTROL_RE.exec(line.trim());
-  if (!match) {
+  const text = line.trim();
+  const head = CONTROL_HEAD_RE.exec(text);
+  if (!head) {
     return null;
   }
-  const used = (match[2] ?? '')
-    .split(',')
-    .map((value) => Number(value.trim()))
-    .filter((value) => Number.isInteger(value) && value > 0);
-  return { label: match[1]!.toLowerCase() as Grounding, used };
+  const rest = text.slice(head[0].length);
+  // Everything after the grounding marker must itself be markers.
+  if (rest.replace(CONTROL_TOKEN_RE, '').trim().length > 0) {
+    return null;
+  }
+  const control: GroundingControl = {
+    label: head[1]!.toLowerCase() as Grounding,
+    used: [],
+    quiz: null,
+    artifact: null,
+    artifactUpdate: null
+  };
+  for (const token of rest.matchAll(CONTROL_TOKEN_RE)) {
+    const key = token[1]!.toLowerCase();
+    const value = token[2]!.trim();
+    if (key === 'used') {
+      control.used = value
+        .split(',')
+        .map((entry) => Number(entry.trim()))
+        .filter((entry) => Number.isInteger(entry) && entry > 0);
+    } else if (key === 'quiz' && value.length > 0) {
+      control.quiz = value.slice(0, 80);
+    } else if (key === 'artifact') {
+      const [kind, ...title] = value.split('|');
+      const normalized = (kind ?? '').trim().toLowerCase();
+      if (isArtifactKind(normalized)) {
+        control.artifact = { kind: normalized, title: cleanArtifactTitle(title.join('|'), normalized) };
+      }
+    } else if (key === 'artifact-update') {
+      const id = Number(value);
+      if (Number.isInteger(id) && id > 0) control.artifactUpdate = id;
+    }
+  }
+  return control;
 }
 
 /**
@@ -157,15 +221,10 @@ class ControlLineGate {
       this.control = parseControlLine(first);
       return rest;
     }
-    const control = parseControlLine(this.buffer);
-    if (control) {
-      this.control = control;
-      this.resolved = true;
-      this.buffer = '';
-      return '';
-    }
+    // Wait for the newline even once the line parses: a used or quiz marker
+    // may still follow and would otherwise leak into the answer.
     // Not a control line (or too long to be one): release it to the user.
-    if (this.buffer.length > 160 || !/^\s*\[/.test(this.buffer)) {
+    if (this.buffer.length > 400 || !/^\s*\[/.test(this.buffer)) {
       const text = this.buffer;
       this.buffer = '';
       this.resolved = true;
@@ -204,7 +263,9 @@ export async function* groqDeltas(
       model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
       stream: true,
       temperature: 0.2,
-      max_tokens: Number(process.env.CHAT_MAX_TOKENS ?? 1200),
+      // A ceiling, not a cost. Reasoning models spend part of it thinking, and a
+      // study guide written as an artifact runs long; 1200 cut answers off.
+      max_tokens: Number(process.env.CHAT_MAX_TOKENS ?? 8000),
       messages: [{ role: 'system', content: system }, ...messages]
     })
   });
@@ -288,7 +349,9 @@ async function answerTurn(
   const allRefs = refsFor(hits, titles);
   const fallbackLabel: Grounding = hits.length > 0 ? 'sources' : 'general';
 
-  const system = buildSystemPrompt(items);
+  const allowQuiz = !(await quizRecently(db, ctx.conversation.id));
+  const artifactContext = await artifactPromptContext(db, ctx.conversation.id);
+  const system = buildSystemPrompt(items, { allowQuiz, artifacts: artifactContext.text });
   const prompt = buildUserPrompt(items, ctx.userMessage.content);
   const messages: ChatMessageInput[] = [...ctx.history, { role: 'user', content: prompt }];
 
@@ -315,19 +378,99 @@ async function answerTurn(
       let usedRefs: SourceRef[] = allRefs;
       const gate = new ControlLineGate();
       let groundingSent = false;
+      let quizTopic: string | null = null;
+      // Set once the control line asks for an artifact: the document streams
+      // to it, and only the reply after [[chat]] goes to the chat.
+      let artifactTarget: { id: number | null; kind: ArtifactKind; title: string } | null = null;
+      const splitter = new ArtifactSplitter();
+      let artifactText = '';
+
+      const resolveArtifact = async (control: GroundingControl | null) => {
+        if (!control) return;
+        if (control.artifact) {
+          artifactTarget = { id: null, ...control.artifact };
+        } else if (control.artifactUpdate && artifactContext.ids.has(control.artifactUpdate)) {
+          const existing = await getArtifact(db, control.artifactUpdate);
+          if (existing) {
+            artifactTarget = { id: existing.id, kind: existing.kind, title: existing.title };
+          }
+        }
+        if (artifactTarget) {
+          send({
+            type: 'artifact_start',
+            artifactId: artifactTarget.id,
+            kind: artifactTarget.kind,
+            title: artifactTarget.title
+          });
+        }
+      };
+
+      /** Writes the artifact (if any) and returns its id and version. */
+      const saveArtifact = async (
+        status: 'complete' | 'stopped'
+      ): Promise<{ id: number; version: number } | null> => {
+        const target = artifactTarget;
+        if (!target || artifactText.trim().length === 0) return null;
+        const content = artifactText.trim();
+        if (target.id === null) {
+          const created = await createArtifact(db, {
+            notebookId: ctx.conversation.notebookId,
+            conversationId: ctx.conversation.id,
+            kind: target.kind,
+            title: target.title,
+            content,
+            sources: usedRefs,
+            status
+          });
+          return { id: created.artifact.id, version: created.version };
+        }
+        const version = await addArtifactVersion(db, target.id, { content, sources: usedRefs, status });
+        return { id: target.id, version };
+      };
+
+      const saveStopped = async () => {
+        const saved = await saveArtifact('stopped').catch(() => null);
+        if (answer.trim().length > 0 || saved) {
+          await createMessage(db, ctx.conversation.id, {
+            role: 'assistant',
+            content: answer,
+            grounding,
+            sources: usedRefs,
+            status: 'stopped',
+            artifactId: saved?.id ?? null,
+            artifactVersion: saved?.version ?? null
+          }).catch(() => undefined);
+          await touchConversation(db, ctx.conversation.id).catch(() => undefined);
+        }
+      };
 
       const applyControl = (control: GroundingControl | null) => {
         if (!control) return;
         grounding = control.label;
+        quizTopic = allowQuiz && hits.length > 0 ? control.quiz : null;
         const wanted = new Set(control.used);
         const picked = allRefs.filter((_, index) => wanted.has(index + 1));
         usedRefs = control.label === 'general' ? [] : picked.length > 0 ? picked : allRefs;
       };
 
-      const emit = (chunk: string) => {
+      const emitChat = (chunk: string) => {
         if (chunk.length === 0) return;
         answer += chunk;
         send({ type: 'delta', text: chunk });
+      };
+
+      const route = (parts: { doc: string; chat: string }) => {
+        if (parts.doc.length > 0) {
+          artifactText += parts.doc;
+          send({ type: 'artifact_delta', text: parts.doc });
+        }
+        emitChat(parts.chat);
+      };
+
+      const emit = (chunk: string) => {
+        if (chunk.length === 0) return;
+        if (artifactTarget) route(splitter.push(chunk));
+        else emitChat(chunk);
       };
 
       try {
@@ -338,15 +481,23 @@ async function answerTurn(
         });
         for await (const delta of completeStream(ctx.apiKey, system, messages, req.signal)) {
           if (aborted) break;
-          emit(gate.push(delta));
+          const released = gate.push(delta);
           if (!groundingSent && gate.control) {
             applyControl(gate.control);
+            await resolveArtifact(gate.control);
             send({ type: 'grounding', label: grounding, sources: usedRefs });
             groundingSent = true;
           }
+          emit(released);
         }
         if (!aborted) {
-          emit(gate.finish());
+          const rest = gate.finish();
+          if (!groundingSent) {
+            applyControl(gate.control);
+            await resolveArtifact(gate.control);
+          }
+          emit(rest);
+          if (artifactTarget) route(splitter.finish());
         }
 
         if (!groundingSent) {
@@ -356,24 +507,29 @@ async function answerTurn(
         }
 
         if (aborted) {
-          if (answer.trim().length > 0) {
-            await createMessage(db, ctx.conversation.id, {
-              role: 'assistant',
-              content: answer,
-              grounding,
-              sources: usedRefs,
-              status: 'stopped'
-            }).catch(() => undefined);
-            await touchConversation(db, ctx.conversation.id).catch(() => undefined);
-          }
+          await saveStopped();
           return;
         }
 
+        const saved = await saveArtifact('complete');
+        if (saved) {
+          send({ type: 'artifact_done', artifactId: saved.id, version: saved.version });
+        } else if (artifactTarget && artifactText.trim().length === 0) {
+          // An artifact marker with no document: nothing to save, keep the reply.
+          artifactTarget = null;
+        }
+        const target = artifactTarget as { kind: ArtifactKind; title: string } | null;
+        const reply =
+          answer.trim().length > 0 || !saved || !target
+            ? answer
+            : `Here's your ${ARTIFACT_KIND_LABELS[target.kind].toLowerCase()}: **${target.title}**. It's saved in the Notes tab.`;
         const assistant = await createMessage(db, ctx.conversation.id, {
           role: 'assistant',
-          content: answer,
+          content: reply,
           grounding,
-          sources: usedRefs
+          sources: usedRefs,
+          artifactId: saved?.id ?? null,
+          artifactVersion: saved?.version ?? null
         });
         await touchConversation(db, ctx.conversation.id);
         send({ type: 'done', messageId: assistant.id, createdAt: assistant.createdAt });
@@ -381,18 +537,43 @@ async function answerTurn(
         if (ctx.conversation.title === DEFAULT_TITLE && ctx.conversation.titleSource === 'auto') {
           void genTitle(db, ctx.conversation, ctx.apiKey, ctx.userId).catch(() => undefined);
         }
+
+        // The tutor chose to follow this answer with a quiz. The answer is
+        // already saved, so a quiz that cannot be written is simply skipped.
+        if (quizTopic && !aborted) {
+          const topic = quizTopic;
+          const result = await writeInlineQuiz(
+            db,
+            req,
+            {
+              conversation: ctx.conversation,
+              userId: ctx.userId,
+              apiKey: ctx.apiKey,
+              focus: topic,
+              intro: (count) =>
+                `Check your understanding: a ${count}-question quiz on ${topic}. It's saved in the Quiz tab too.`
+            },
+            send,
+            { quiz: deps.quiz }
+          ).catch((error: unknown) => {
+            console.error('automatic chat quiz failed', error);
+            return null;
+          });
+          if (result?.ok) {
+            send({
+              type: 'quiz_done',
+              messageId: result.message.id,
+              createdAt: result.message.createdAt,
+              quizExamId: result.examId
+            });
+          } else if (result) {
+            console.warn('automatic chat quiz skipped', result.status, result.error);
+            send({ type: 'quiz_skipped' });
+          }
+        }
       } catch (error) {
         if (aborted) {
-          if (answer.trim().length > 0) {
-            await createMessage(db, ctx.conversation.id, {
-              role: 'assistant',
-              content: answer,
-              grounding,
-              sources: usedRefs,
-              status: 'stopped'
-            }).catch(() => undefined);
-            await touchConversation(db, ctx.conversation.id).catch(() => undefined);
-          }
+          await saveStopped();
           return;
         }
         const code = (error as { code?: unknown } | null)?.code;

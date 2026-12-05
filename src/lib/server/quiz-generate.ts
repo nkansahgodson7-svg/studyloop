@@ -33,8 +33,8 @@ import {
 
 export const QUIZ_BATCH_SIZE = 6;
 export const MAX_QUIZ_BATCHES = 8;
-export const QUIZ_GENERATION_DEADLINE_MS = 40_000;
-export const QUIZ_LLM_TIMEOUT_MS = 15_000;
+export const QUIZ_GENERATION_DEADLINE_MS = 50_000;
+export const QUIZ_LLM_TIMEOUT_MS = 25_000;
 
 function isQuizKind(value: unknown): value is QuizKind {
   return QUIZ_KINDS.includes(value as QuizKind);
@@ -71,6 +71,50 @@ function stripFences(raw: string): string {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   return (fenced?.[1] ?? trimmed).trim();
+}
+
+/**
+ * Maths material makes the model write LaTeX inside JSON strings without
+ * escaping it: `\(` is invalid JSON, and `\theta` or `\frac` silently turn
+ * into a tab or form feed. Doubles every backslash that cannot be a real
+ * escape, and the ones that only look like one because a word follows.
+ */
+export function repairJsonEscapes(raw: string): string {
+  return raw.replace(
+    /\\(\\|[bfrt](?=[a-zA-Z])|n(?=[a-z]{2})|u(?![0-9a-fA-F]{4})|[^"\\/bfnrtu])/g,
+    (match, next: string) => (next === '\\' ? match : `\\\\${next}`)
+  );
+}
+
+/** The JSON array in a reply, wherever the model put it. */
+function extractJson(raw: string): unknown {
+  const body = stripFences(raw);
+  const candidates = [body];
+  const start = body.indexOf('[');
+  const end = body.lastIndexOf(']');
+  if (start >= 0 && end > start) candidates.push(body.slice(start, end + 1));
+  for (const candidate of candidates) {
+    for (const text of [repairJsonEscapes(candidate), candidate]) {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        // try the next form
+      }
+    }
+  }
+  return null;
+}
+
+/** Accepts a bare array or one wrapped in an object ({"questions": [...]}). */
+function questionArray(parsed: unknown): unknown[] | null {
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === 'object') {
+    const values = Object.values(parsed as Record<string, unknown>);
+    const list = values.find((value) => Array.isArray(value));
+    if (Array.isArray(list)) return list;
+    if ('kind' in (parsed as Record<string, unknown>)) return [parsed];
+  }
+  return null;
 }
 
 function text(value: unknown, max: number): string {
@@ -169,13 +213,8 @@ export function parseGeneratedBatch(
   raw: string,
   allowed: Set<QuizKind>
 ): { items: NewQuizItem[]; rejected: number } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stripFences(raw));
-  } catch {
-    return { items: [], rejected: 0 };
-  }
-  if (!Array.isArray(parsed)) {
+  const parsed = questionArray(extractJson(raw));
+  if (!parsed) {
     return { items: [], rejected: 0 };
   }
   const items: NewQuizItem[] = [];
@@ -194,15 +233,19 @@ export function parseGeneratedBatch(
 async function groqQuizBatch(apiKey: string, system: string, user: string): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), QUIZ_LLM_TIMEOUT_MS);
+  const model = process.env.GROQ_QUIZ_MODEL ?? process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
   try {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        model: process.env.GROQ_QUIZ_MODEL ?? process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
+        model,
         temperature: 0.4,
-        max_tokens: 3000,
+        // Reasoning models spend completion tokens thinking first; too small a
+        // budget leaves no room for the JSON itself.
+        max_tokens: 6000,
+        ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user }
@@ -219,8 +262,15 @@ async function groqQuizBatch(apiKey: string, system: string, user: string): Prom
         502
       );
     }
-    const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return body.choices?.[0]?.message?.content ?? '';
+    const body = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+    };
+    const choice = body.choices?.[0];
+    const content = choice?.message?.content ?? '';
+    if (choice?.finish_reason === 'length' || content.trim().length === 0) {
+      console.warn(`quiz batch reply cut short (finish: ${choice?.finish_reason}, ${content.length} chars)`);
+    }
+    return content;
   } finally {
     clearTimeout(timer);
   }
@@ -304,12 +354,27 @@ export async function generateQuizRecord(
   const remaining = allocateQuizKinds(types, count);
   const seen = new Set<string>();
   const existing = await db.execute({
-    sql: 'SELECT prompt FROM quiz_exam_items WHERE exam_id IN (SELECT id FROM quiz_exams WHERE notebook_id = ?)',
+    sql: `SELECT prompt FROM quiz_exam_items
+          WHERE exam_id IN (SELECT id FROM quiz_exams WHERE notebook_id = ?)
+          ORDER BY id DESC`,
     args: [notebookId]
   });
+  const asked = new Set<string>();
   for (const row of existing.rows) {
-    seen.add(normalizeFront(String(row.prompt)));
+    asked.add(normalizeFront(String(row.prompt)));
   }
+  // Tell the model what earlier quizzes asked, so a repeat "Quiz me" gets
+  // new questions instead of the same ones thrown away as duplicates.
+  const recentPrompts = existing.rows
+    .slice(0, 25)
+    .map((row) => `- ${String(row.prompt).replace(/\s+/g, ' ').slice(0, 160)}`);
+  const materialNote =
+    recentPrompts.length > 0
+      ? ['Earlier quizzes already asked these; write different questions:', ...recentPrompts].join('\n')
+      : undefined;
+  // Questions an earlier quiz already asked: used only if nothing new comes.
+  const repeats: NewQuizItem[] = [];
+  let staleBatches = 0;
 
   const accepted: NewQuizItem[] = [];
   let failedBatches = 0;
@@ -324,7 +389,8 @@ export async function generateQuizRecord(
     const prompt = buildQuizGenerationPrompt({
       context: built.context,
       focus: focus || null,
-      counts: plan
+      counts: plan,
+      materialNote
     });
 
     const allowed = new Set(Object.keys(plan).filter(isQuizKind));
@@ -350,6 +416,7 @@ export async function generateQuizRecord(
       if (reply) parsed = parseGeneratedBatch(reply, allowed);
     }
     if (parsed.items.length === 0) {
+      console.warn(`quiz batch unusable (rejected ${parsed.rejected}, ${reply?.length ?? 0} chars)`);
       failedBatches += 1;
       if (failedBatches >= 2) break;
       continue;
@@ -363,13 +430,30 @@ export async function generateQuizRecord(
       const key = normalizeFront(item.prompt);
       if (key.length === 0 || seen.has(key)) continue;
       seen.add(key);
+      if (asked.has(key)) {
+        repeats.push(item);
+        continue;
+      }
       remaining[item.kind] = quota - 1;
       accepted.push({ ...item, sourceId: singleSourceId });
       if (accepted.length >= count) break;
     }
     if (accepted.length > before) {
+      staleBatches = 0;
       deps.onEvent?.({ type: 'progress', written: accepted.length, total: count });
+    } else {
+      staleBatches += 1;
+      if (staleBatches >= 2) break;
     }
+  }
+
+  // Better a quiz with a few familiar questions than no quiz at all.
+  for (const item of repeats) {
+    if (accepted.length >= count) break;
+    const quota = remaining[item.kind] ?? 0;
+    if (quota <= 0) continue;
+    remaining[item.kind] = quota - 1;
+    accepted.push({ ...item, sourceId: singleSourceId });
   }
 
   if (accepted.length === 0) {

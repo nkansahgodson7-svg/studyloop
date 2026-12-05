@@ -13,6 +13,7 @@ import { NotebookMenuSheet } from "@/components/notebook/NotebookMenuSheet";
 import GenerateCardsSheetContent from "@/components/notebook/GenerateCardsSheet";
 import SourcePreviewSheetContent from "@/components/notebook/SourcePreviewSheet";
 import ExamListPanel from "@/components/quiz/ExamListPanel";
+import NotesPanel from "@/components/notebook/NotesPanel";
 import { sourceDisplay, sourceMetaDisplay } from "@/lib/client/source-display";
 import { dueCount, loadNotebook, peekNotebook, type NotebookBundle, type NotebookCard } from "@/lib/client/notebook-data";
 import { scorePercent } from "@/lib/quiz";
@@ -21,7 +22,7 @@ import { startOptimisticNav } from "@/lib/client/optimistic-nav";
 import { notebookViewsCache, summaryCache } from "@/lib/client/cache";
 import { NotebookSkeleton, useNotebookBack } from "@/components/notebook/NotebookSkeleton";
 
-type Tab = "overview" | "chat" | "cards" | "quiz";
+type Tab = "overview" | "chat" | "notes" | "cards" | "quiz";
 
 /**
  * `bundle === null` alone cannot tell "still fetching" from "no such notebook",
@@ -375,7 +376,9 @@ export default function NotebookScreen() {
 
   useEffect(() => {
     const value = search.get("tab");
-    if (value === "overview" || value === "chat" || value === "cards" || value === "quiz") setTab(value);
+    if (value === "overview" || value === "chat" || value === "notes" || value === "cards" || value === "quiz") {
+      setTab(value);
+    }
   }, [search]);
 
   function chooseTab(value: Tab) {
@@ -576,6 +579,7 @@ export default function NotebookScreen() {
   const tabs: Array<[Tab, string]> = [
     ["overview", "Overview"],
     ["chat", "Chat"],
+    ["notes", "Notes"],
     ["cards", "Cards"],
     ["quiz", "Quiz"]
   ];
@@ -638,6 +642,8 @@ export default function NotebookScreen() {
             notebookTitle={bundle.title}
             hasSources={bundle.sources.length > 0}
           />
+        ) : tab === "notes" ? (
+          <NotesPanel notebookId={id} />
         ) : tab === "cards" ? (
           <CardsPanelView
             bundle={bundle}

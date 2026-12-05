@@ -497,7 +497,7 @@ Removed:
 | `CHAT_HISTORY_CHARS` | `6000` | Character budget for history |
 | `CHAT_PAGE_SIZE` | `50` | Messages per page |
 | `CHAT_QUESTION_MAX` | `2000` | Max question length (was 1000) |
-| `CHAT_MAX_TOKENS` | `1200` | Answer length cap (was 800) |
+| `CHAT_MAX_TOKENS` | `8000` | Answer length cap, reasoning included (was 1200; long study guides were cut off) |
 | `CHAT_HOURLY_LIMIT` | `150` | Chat messages per user per hour |
 | `CHAT_TITLE_HOURLY_LIMIT` | `30` | Title generations per user per hour |
 
