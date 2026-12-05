@@ -5,7 +5,7 @@ import { ownNotebook } from './notebooks';
 import { ingestTextSource, listSources, SOURCE_KINDS, type IngestableKind } from './ingest/ingest';
 import { detectChapters } from './ingest/pages';
 import { extractPptText } from './ingest/ppt';
-import { claimSourceUpload, signedSourceFileUrl } from './source-files';
+import { claimSourceUpload, signedSourceFileUrl, sourceFilesEnabled } from './source-files';
 import { INGEST_LIMIT, rateLimitResponse } from './ratelimit';
 
 const MAX_SOURCE_TEXT = 2_000_000;
@@ -243,6 +243,7 @@ export async function sourceGet(
       url: row['url'] == null ? null : String(row['url']),
       meta: String(row['meta']),
       fileUrl: row['file_key'] == null ? null : await signedSourceFileUrl(String(row['file_key'])),
+      slideImagesEnabled: sourceFilesEnabled(),
       pages: String(row['text'] ?? '').split('\f'),
       createdAt: String(row['created_at'])
     });

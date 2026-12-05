@@ -3,6 +3,7 @@ import { Analytics } from '@vercel/analytics/next';
 
 import { AppShell } from "@/components/AppShell";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
+import { SPLASH_BOOT_SCRIPT, SplashScreen } from "@/components/SplashScreen";
 // Self-hosted variable fonts (same-origin, no render-blocking third-party @import).
 import "@fontsource-variable/inter";
 import "@fontsource-variable/fraunces/opsz.css";
@@ -51,8 +52,13 @@ export default function RootLayout({
   children
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Decides before first paint whether the opening animation plays. */}
+        <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
+      </head>
       <body>
+        <SplashScreen />
         <div className="frame" aria-hidden="true" />
         <AppShell>{children}</AppShell>
         <ServiceWorkerRegister />

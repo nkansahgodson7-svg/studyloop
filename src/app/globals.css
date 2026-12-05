@@ -6067,3 +6067,505 @@ picture {
     font-size: 13px;
   }
 }
+
+/* ---------- Opening animation (SplashScreen.tsx) ----------
+   Timeline (1.9s): tile pops in → ring draws into a loop while a dot orbits
+   it → wordmark and tagline rise → the layer lifts away. Covers the first
+   frame on every device, including desktop fullscreen / standalone windows. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(120% 80% at 50% 38%, var(--surface) 0%, var(--paper) 55%, var(--paper-2) 100%);
+  animation: splash-out 450ms var(--ease-in) 1450ms forwards;
+  pointer-events: none;
+}
+
+.sl-splash-skip .splash {
+  display: none;
+}
+
+.splash-glow {
+  position: absolute;
+  width: min(70vmin, 620px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 86, 62, 0.16) 0%, rgba(20, 86, 62, 0) 65%);
+  opacity: 0;
+  transform: scale(0.6);
+  animation: splash-glow 1200ms var(--ease-out) 150ms forwards;
+}
+
+.splash-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: clamp(14px, 2.4vmin, 26px);
+  animation: splash-stage-out 450ms var(--ease-in) 1450ms forwards;
+}
+
+.splash-mark {
+  width: clamp(88px, 16vmin, 148px);
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 18px 30px rgba(11, 53, 39, 0.28));
+}
+
+.splash-tile {
+  fill: var(--brand);
+  transform-box: view-box;
+  transform-origin: 48px 48px;
+  transform: scale(0.55);
+  opacity: 0;
+  animation: splash-tile 520ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.splash-ring-track {
+  fill: none;
+  stroke: rgba(245, 241, 232, 0.18);
+  stroke-width: 6;
+  opacity: 0;
+  animation: splash-fade-in 300ms var(--ease-out) 250ms forwards;
+}
+
+.splash-ring {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transform-box: view-box;
+  transform-origin: 48px 48px;
+  /* Start drawing from 12 o'clock, where the dot starts. */
+  transform: rotate(-90deg);
+  animation: splash-ring 800ms cubic-bezier(0.65, 0, 0.35, 1) 300ms forwards;
+}
+
+.splash-dot {
+  fill: var(--accent);
+  transform-box: view-box;
+  transform-origin: 48px 48px;
+  opacity: 0;
+  animation:
+    splash-fade-in 150ms linear 300ms forwards,
+    splash-orbit 800ms cubic-bezier(0.65, 0, 0.35, 1) 300ms forwards,
+    splash-dot-pulse 380ms var(--ease-out) 1100ms;
+}
+
+.splash-word {
+  font-family: var(--font-display);
+  font-size: clamp(30px, 5.2vmin, 52px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--ink);
+  opacity: 0;
+  transform: translateY(14px);
+  animation: splash-rise 520ms var(--ease-out) 650ms forwards;
+}
+
+.splash-word span {
+  color: var(--brand);
+  font-style: italic;
+}
+
+.splash-tagline {
+  font-size: clamp(12px, 1.5vmin, 15px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(10px);
+  animation: splash-rise 520ms var(--ease-out) 820ms forwards;
+}
+
+@keyframes splash-tile {
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes splash-ring {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes splash-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes splash-dot-pulse {
+  50% { transform: rotate(360deg) scale(1.6); }
+}
+
+@keyframes splash-fade-in {
+  to { opacity: 1; }
+}
+
+@keyframes splash-glow {
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes splash-rise {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes splash-out {
+  to { opacity: 0; visibility: hidden; }
+}
+
+@keyframes splash-stage-out {
+  to { transform: translateY(-18px) scale(1.04); }
+}
+
+/* Installed app windows (PWA, desktop fullscreen) get a slightly grander mark. */
+.sl-standalone .splash-mark {
+  width: clamp(104px, 18vmin, 168px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash,
+  .splash * {
+    animation: none !important;
+  }
+  .splash-tile,
+  .splash-ring-track,
+  .splash-dot,
+  .splash-word,
+  .splash-tagline,
+  .splash-glow {
+    opacity: 1;
+    transform: none;
+  }
+  .splash-ring {
+    stroke-dashoffset: 0;
+  }
+  .splash {
+    animation: splash-out 300ms linear 400ms forwards !important;
+  }
+}
+
+/* ---------- Daily goal + streak (DailyGoalCard.tsx) ---------- */
+.goal-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px;
+}
+
+.goal-card--met {
+  background: linear-gradient(160deg, var(--surface) 0%, var(--brand-soft) 100%);
+}
+
+.goal-card__main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.goal-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.goal-card__line {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.goal-card__edit {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.goal-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.goal-week__day {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+.goal-week__bar {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 22px;
+  height: 30px;
+  border-radius: 6px;
+  background: var(--paper-2);
+  overflow: hidden;
+}
+
+.goal-week__bar > span {
+  width: 100%;
+  border-radius: 6px;
+  background: #8fb8a0;
+  transition: height 0.5s var(--ease-out);
+}
+
+.goal-week__day.is-met .goal-week__bar > span {
+  background: var(--brand);
+}
+
+.goal-week__day.is-today .goal-week__bar {
+  box-shadow: inset 0 0 0 1.5px var(--brand);
+}
+
+.goal-week__label {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.goal-week__day.is-today .goal-week__label {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.goal-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+
+.goal-preset {
+  display: grid;
+  gap: 2px;
+  padding: 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: center;
+}
+
+.goal-preset strong {
+  font-family: var(--font-display);
+  font-size: 26px;
+  line-height: 1;
+}
+
+.goal-preset span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.goal-preset.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.goal-preset:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+/* ---------- Library search (LibrarySearch.tsx) ---------- */
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 14px;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--muted);
+  transition: border-color 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out);
+}
+
+.search-box:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+  color: var(--brand);
+}
+
+.search-box__input {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  outline: none;
+}
+
+.search-box__input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-box__clear {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.search-results {
+  display: grid;
+  gap: 22px;
+}
+
+.search-hits {
+  display: grid;
+  gap: 8px;
+}
+
+.search-hit {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.15s var(--ease-out), transform 0.15s var(--ease-out);
+}
+
+.search-hit:hover {
+  border-color: var(--line-strong);
+}
+
+.search-hit:active {
+  transform: scale(0.99);
+}
+
+.search-hit__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.search-hit__dot {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.search-hit__source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.search-hit__notebook {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-hit__front {
+  font-weight: 600;
+  font-size: 14.5px;
+}
+
+.search-hit__snippet {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.search-results mark,
+.search-hit mark {
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--butter);
+  color: var(--ink);
+}
+
+/* ---------- Source preview notices (SourcePreviewSheet.tsx) ---------- */
+.preview-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: var(--butter);
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.preview-notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #8a6a12;
+}
+
+.preview-notice span {
+  flex: 1;
+}
+
+.preview-notice__action {
+  flex: 0 0 auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-weight: 600;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+/* The whole .search-box shows focus; the bare input inside must not. */
+.search-box .search-box__input:focus,
+.search-box .search-box__input:focus-visible {
+  outline: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.search-hit__meta > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.search-hit__meta > .search-hit__source {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.search-hit__meta > .search-hit__notebook {
+  flex: 0 1 auto;
+  min-width: 0;
+}

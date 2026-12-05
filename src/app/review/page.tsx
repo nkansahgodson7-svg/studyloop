@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { DailyGoalCard } from "@/components/review/DailyGoalCard";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { RowSkeletonList, Skeleton } from "@/components/ui/Skeleton";
 import { Icon, TONES, plural } from "@/components/ui/icons";
@@ -32,6 +33,7 @@ export default function ReviewPage() {
         </div>
       </div>
       <div className="px stack--16" style={{ marginTop: 14 }}>
+        <DailyGoalCard />
         {views === null ? (
           <>
             <div

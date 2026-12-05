@@ -4,13 +4,15 @@ An AI study workspace that turns your own material into answers, flashcards and 
 
 ## Features
 
-- **Notebooks** that hold your sources: PDFs, PowerPoint decks (with slide previews) and YouTube videos.
+- **Notebooks** that hold your sources: PDFs, PowerPoint decks (with slide previews), Word documents, web pages, pasted text and YouTube videos.
+- **Search** across every notebook's sources, flashcards and titles from the Library (press `/` on desktop).
 - **Chat** with a notebook's sources. You can edit, retry and regenerate messages.
-- **Flashcards** generated from sources or written by hand, graded with [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) and surfaced in a daily review queue.
+- **Flashcards** generated from sources or written by hand, graded with [FSRS](https://github.com/open-spaced-repetition/ts-fsrs) and surfaced in a daily review queue. Export any notebook's cards to Anki or CSV.
+- **Daily goal and streak** on the Review tab, with the last seven days of activity.
 - **Quizzes** generated from sources, with attempts, results, and a way to turn missed questions into cards.
 - **Bring your own key**: users can save a personal LLM key (encrypted at rest). Everyone else uses the shared default key.
 - **Accounts** with invite-code signup and an admin area for managing users.
-- Installable as a PWA.
+- Installable as a PWA, with an opening animation when the app launches.
 
 ## Stack
 

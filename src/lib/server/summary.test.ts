@@ -9,7 +9,8 @@ import { createNotebook } from './notebooks';
 import { createSession, createUser } from './repo';
 import { createCard, gradeCard } from './cards';
 import { Rating } from './fsrs';
-import { summaryGet, userSummary } from './summary';
+import { dailyGoalPut, summaryGet, userSummary } from './summary';
+import { streakFromDays } from './cards';
 
 function makeRequest(token: string | null): Request {
   return new Request('http://x/api/me/summary', {
@@ -35,7 +36,7 @@ describe('summary()', () => {
   });
 
   it('is all zeros for a fresh user', async () => {
-    expect(await userSummary(db, userId, new Date())).toEqual({
+    expect(await userSummary(db, userId, new Date())).toMatchObject({
       streak: 0,
       dueTotal: 0,
       cardsTotal: 0,
@@ -71,7 +72,7 @@ describe('summary()', () => {
 
   it('scopes results to the owning user', async () => {
     const other = await createUser(db, { email: 'other@x.local', passwordHash: await hashPassword('p'), role: 'user' });
-    expect(await userSummary(db, other.id, new Date())).toEqual({
+    expect(await userSummary(db, other.id, new Date())).toMatchObject({
       streak: 0,
       dueTotal: 0,
       cardsTotal: 0,
@@ -110,5 +111,70 @@ describe('summary handler', () => {
       mastery: 0,
       reviewedToday: 0
     });
+  });
+});
+
+describe('streaks, goals and the week view', () => {
+  let db: Parameters<typeof userSummary>[0];
+  let userId: number;
+  let token: string;
+  let notebookId: number;
+
+  beforeAll(async () => {
+    db = makeLocalDb(join(await mkdtemp(join(tmpdir(), 'studyloop-goal-')), 'goal.db'));
+    await applySchema(db);
+    const user = await createUser(db, { email: 'goal@x.local', passwordHash: 'x', role: 'user' });
+    userId = user.id;
+    token = await createSession(db, user.id);
+    notebookId = (await createNotebook(db, userId, 'Goal notebook')).id;
+  });
+
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it('keeps a streak alive until the end of the day after the last review', () => {
+    const now = new Date('2026-12-05T08:00:00.000Z');
+    expect(streakFromDays(['2026-12-05', '2026-12-04', '2026-12-03'], now)).toBe(3);
+    expect(streakFromDays(['2026-12-04', '2026-12-03'], now)).toBe(2);
+    expect(streakFromDays(['2026-12-03'], now)).toBe(0);
+    expect(streakFromDays(['2026-12-05', '2026-12-03'], now)).toBe(1);
+  });
+
+  it('reports the week, the default goal and an at-risk streak', async () => {
+    const card = await createCard(db, notebookId, { front: 'Q', back: 'A' });
+    await gradeCard(db, card.id, Rating.Good, new Date('2026-12-03T10:00:00.000Z'));
+    await gradeCard(db, card.id, Rating.Good, new Date('2026-12-04T10:00:00.000Z'));
+    const summary = await userSummary(db, userId, new Date('2026-12-05T08:00:00.000Z'));
+    expect(summary.dailyGoal).toBe(20);
+    expect(summary.streak).toBe(2);
+    expect(summary.streakAtRisk).toBe(true);
+    expect(summary.week.map((day) => day.day)).toEqual([
+      '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'
+    ]);
+    expect(summary.week.map((day) => day.reviewed)).toEqual([0, 0, 0, 0, 1, 1, 0]);
+
+    await gradeCard(db, card.id, Rating.Good, new Date('2026-12-05T09:00:00.000Z'));
+    const after = await userSummary(db, userId, new Date('2026-12-05T10:00:00.000Z'));
+    expect(after.streak).toBe(3);
+    expect(after.streakAtRisk).toBe(false);
+    expect(after.reviewedToday).toBe(1);
+  });
+
+  it('saves a daily goal within bounds', async () => {
+    const put = (body: unknown) =>
+      dailyGoalPut(
+        db,
+        new Request('http://x/api/me/goal', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', cookie: `sl_session=${token}` },
+          body: JSON.stringify(body)
+        })
+      );
+    expect((await put({ dailyGoal: 50 })).status).toBe(200);
+    expect((await userSummary(db, userId, new Date())).dailyGoal).toBe(50);
+    expect((await put({ dailyGoal: 2 })).status).toBe(400);
+    expect((await put({ dailyGoal: 12.5 })).status).toBe(400);
+    expect((await put({ dailyGoal: '30' })).status).toBe(400);
   });
 });

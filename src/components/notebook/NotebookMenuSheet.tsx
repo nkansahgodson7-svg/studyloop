@@ -4,8 +4,10 @@ import { SheetFrame, useSheet } from "@/components/ui/Sheet";
 import { Icon, plural } from "@/components/ui/icons";
 
 export interface NotebookMenuDeps {
+  notebookId: number;
   title: string;
   dueCount: number;
+  cardCount: number;
   onAddSource: () => void;
   onGenerate: () => void;
   onStartReview: () => void;
@@ -26,7 +28,7 @@ export function NotebookMenuSheet({ deps }: { deps: NotebookMenuDeps }) {
             </span>
             <span className="setting-row__main">
               <span className="setting-row__title">Add a source</span>
-              <span className="setting-row__sub">PDF, paste, or YouTube</span>
+              <span className="setting-row__sub">PDF, slides, Word, web page, paste, or YouTube</span>
             </span>
             <span className="setting-row__trail">
               <Icon name="chevron" size={18} />
@@ -56,6 +58,38 @@ export function NotebookMenuSheet({ deps }: { deps: NotebookMenuDeps }) {
               <Icon name="chevron" size={18} />
             </span>
           </button>
+          {deps.cardCount > 0 ? (
+            <>
+              <a
+                className="setting-row"
+                href={`/api/notebooks/${deps.notebookId}/cards/export?format=anki`}
+                download
+              >
+                <span className="setting-row__icon">
+                  <Icon name="download" size={18} />
+                </span>
+                <span className="setting-row__main">
+                  <span className="setting-row__title">Export to Anki</span>
+                  <span className="setting-row__sub">
+                    {plural(deps.cardCount, "card")} · import with File → Import in Anki
+                  </span>
+                </span>
+              </a>
+              <a
+                className="setting-row"
+                href={`/api/notebooks/${deps.notebookId}/cards/export?format=csv`}
+                download
+              >
+                <span className="setting-row__icon">
+                  <Icon name="download" size={18} />
+                </span>
+                <span className="setting-row__main">
+                  <span className="setting-row__title">Export as CSV</span>
+                  <span className="setting-row__sub">For spreadsheets, Quizlet and other apps</span>
+                </span>
+              </a>
+            </>
+          ) : null}
           <button
             className="setting-row"
             type="button"

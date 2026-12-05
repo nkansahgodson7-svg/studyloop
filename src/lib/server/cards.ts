@@ -312,23 +312,25 @@ export async function gradeCard(
   };
 }
 
+/**
+ * Consecutive review days ending today. A streak stays alive until the end of
+ * the day after its last review, so before today's first review it counts
+ * from yesterday instead of dropping to zero (see `streakAtRisk`).
+ * `days` are UTC dates (YYYY-MM-DD), newest first, without duplicates.
+ */
 export function streakFromDays(days: string[], now: Date): number {
   if (days.length === 0) {
     return 0;
   }
-  let streak = 0;
   const cursor = new Date(now.toISOString().slice(0, 10) + 'T00:00:00.000Z');
+  if (days[0] !== cursor.toISOString().slice(0, 10)) {
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  let streak = 0;
   for (const day of days) {
-    const expected = cursor.toISOString().slice(0, 10);
-    if (day === expected) {
-      streak += 1;
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
-      continue;
-    }
-    if (streak === 0 && day < expected) {
-      break;
-    }
-    break;
+    if (day !== cursor.toISOString().slice(0, 10)) break;
+    streak += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
   }
   return streak;
 }

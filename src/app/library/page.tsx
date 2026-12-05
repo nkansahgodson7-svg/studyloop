@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LibrarySearch } from "@/components/library/LibrarySearch";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { RowSkeletonList, Skeleton } from "@/components/ui/Skeleton";
 import { Icon, TONES, plural } from "@/components/ui/icons";
@@ -27,52 +28,56 @@ export default function LibraryPage() {
         </div>
       </div>
       <div className="px stack--16" style={{ marginTop: 14 }}>
-        <p className="muted small text-pretty">
-          Every notebook holds its own sources, chat, and card loop. Keep one per course.
-        </p>
-        {views === null ? (
-          <RowSkeletonList />
-        ) : (
-          <div className="rows">
-            {rows.length === 0 ? (
-              <div className="empty">
-                <Icon name="layers" size={26} />
-                <p className="h3">No notebooks yet</p>
-                <p className="small">Create one per course, then add a PDF, a paste, or a lecture link.</p>
-                <button className="btn btn--primary btn--sm" type="button" onClick={openCreateSheet} disabled={creating} aria-busy={creating}>
-                  <Icon name="plus" size={15} /> {creating ? "Creating…" : "New notebook"}
-                </button>
-              </div>
+        <LibrarySearch>
+          <>
+            <p className="muted small text-pretty">
+              Every notebook holds its own sources, chat, and card loop. Keep one per course.
+            </p>
+            {views === null ? (
+              <RowSkeletonList />
             ) : (
-              rows.map((view) => {
-                const { notebook } = view;
-                const tone = TONES[notebook.id % TONES.length];
-                return (
-                  <Link
-                    key={notebook.id}
-                    className="row"
-                    href={`/notebooks/${notebook.id}`}
-                    onClick={optimisticLinkClick(`/notebooks/${notebook.id}`)}
-                  >
-                    <span className={`row__tile ${tone}`} aria-hidden="true">
-                      {(notebook.title.charAt(0) || "N").toUpperCase()}
-                    </span>
-                    <span className="row__main">
-                      <span className="row__title">{notebook.title}</span>
-                      <span className="row__meta">
-                        {plural(view.sources, "source")} · {plural(view.cards, "card")}
-                      </span>
-                    </span>
-                    <span className="row__trail">
-                      {view.due ? <span className="badge" aria-label={`${view.due} cards due`}>{view.due}</span> : null}
-                      <Icon name="chevron" size={18} />
-                    </span>
-                  </Link>
-                );
-              })
+              <div className="rows">
+                {rows.length === 0 ? (
+                  <div className="empty">
+                    <Icon name="layers" size={26} />
+                    <p className="h3">No notebooks yet</p>
+                    <p className="small">Create one per course, then add a PDF, a paste, or a lecture link.</p>
+                    <button className="btn btn--primary btn--sm" type="button" onClick={openCreateSheet} disabled={creating} aria-busy={creating}>
+                      <Icon name="plus" size={15} /> {creating ? "Creating…" : "New notebook"}
+                    </button>
+                  </div>
+                ) : (
+                  rows.map((view) => {
+                    const { notebook } = view;
+                    const tone = TONES[notebook.id % TONES.length];
+                    return (
+                      <Link
+                        key={notebook.id}
+                        className="row"
+                        href={`/notebooks/${notebook.id}`}
+                        onClick={optimisticLinkClick(`/notebooks/${notebook.id}`)}
+                      >
+                        <span className={`row__tile ${tone}`} aria-hidden="true">
+                          {(notebook.title.charAt(0) || "N").toUpperCase()}
+                        </span>
+                        <span className="row__main">
+                          <span className="row__title">{notebook.title}</span>
+                          <span className="row__meta">
+                            {plural(view.sources, "source")} · {plural(view.cards, "card")}
+                          </span>
+                        </span>
+                        <span className="row__trail">
+                          {view.due ? <span className="badge" aria-label={`${view.due} cards due`}>{view.due}</span> : null}
+                          <Icon name="chevron" size={18} />
+                        </span>
+                      </Link>
+                    );
+                  })
+                )}
+              </div>
             )}
-          </div>
-        )}
+          </>
+        </LibrarySearch>
       </div>
     </ScreenSection>
   );
