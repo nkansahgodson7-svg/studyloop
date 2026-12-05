@@ -18,7 +18,8 @@ import {
   type ChatDeps,
   type PromptExcerpt
 } from './chat';
-import { createConversation, listMessages } from './conversations';
+import { createConversation, deleteMessagesAfter, listMessages } from './conversations';
+import { getArtifactVersion, listArtifacts, listArtifactVersions } from './artifacts';
 import { ingestTextSource } from './ingest/ingest';
 import { listQuizExams, listQuizItems } from './quiz';
 import { quizFocus, wantsQuiz } from './chat-quiz';
@@ -497,7 +498,7 @@ describe('chat conversations', () => {
   });
 
   it('reads a quiz topic from the control line without leaking it', () => {
-    expect(parseControlLine('[[grounding:sources]] [[used:1]] [[quiz:Matrix definiteness]]')).toEqual({
+    expect(parseControlLine('[[grounding:sources]] [[used:1]] [[quiz:Matrix definiteness]]')).toMatchObject({
       label: 'sources',
       used: [1],
       quiz: 'Matrix definiteness'
@@ -566,6 +567,146 @@ describe('chat conversations', () => {
     );
     const againFrames = await readSse(again);
     expect(againFrames.some((frame) => frame.type === 'quiz_progress')).toBe(false);
+  });
+
+  it('parses artifact markers and ignores unknown kinds', () => {
+    expect(
+      parseControlLine('[[grounding:sources]] [[used:1,2]] [[artifact:guide|Positive definite matrices]]')
+    ).toMatchObject({
+      used: [1, 2],
+      artifact: { kind: 'guide', title: 'Positive definite matrices' },
+      artifactUpdate: null
+    });
+    expect(parseControlLine('[[grounding:sources]] [[artifact:poem|Ode]]')?.artifact).toBeNull();
+    expect(parseControlLine('[[grounding:mixed]] [[artifact-update:42]]')?.artifactUpdate).toBe(42);
+    expect(parseControlLine('[[grounding:sources]] and some answer text')).toBeNull();
+  });
+
+  it('writes a study guide as an artifact, keeps it out of the chat, and updates it', async () => {
+    const artChat = (await createConversation(db, notebookId, 'Guide chat')).id;
+    const deps = (chunks: string[], check?: (system: string) => void): Partial<ChatDeps> => ({
+      resolveLlmKey: async () => 'test-key',
+      search: async () => [{ ...searchHit, sourceId: 1 }],
+      completeStream: (_key, system) => {
+        check?.(system);
+        return iterOf(chunks);
+      },
+      genTitle: async () => undefined
+    });
+
+    const res = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${artChat}/messages`,
+        JSON.stringify({ question: 'Make me a study guide on mitochondria' }),
+        token
+      ),
+      String(artChat),
+      deps([
+        '[[grounding:sources]] [[used:1]] [[artifact:guide|Mitochondria]]\n',
+        '# Mitochondria\n\nThey make ATP via \\(\\Delta G\\).\n',
+        '\n[[ch',
+        'at]]\nHere is your guide; I skipped the history.'
+      ])
+    );
+    const frames = await readSse(res);
+    expect(frames.find((frame) => frame.type === 'artifact_start')).toMatchObject({
+      kind: 'guide',
+      title: 'Mitochondria'
+    });
+    const doc = frames
+      .filter((frame) => frame.type === 'artifact_delta')
+      .map((frame) => frame.text)
+      .join('');
+    expect(doc).toContain('# Mitochondria');
+    expect(doc).not.toContain('[[');
+    const chat = frames
+      .filter((frame) => frame.type === 'delta')
+      .map((frame) => frame.text)
+      .join('');
+    expect(chat).toBe('Here is your guide; I skipped the history.');
+    const done = frames.find((frame) => frame.type === 'artifact_done') as {
+      artifactId: number;
+      version: number;
+    };
+    expect(done.version).toBe(1);
+
+    const page = await listMessages(db, artChat);
+    const answer = page.messages[1]!;
+    expect(answer.content).toBe('Here is your guide; I skipped the history.');
+    expect(answer.artifact).toMatchObject({ id: done.artifactId, kind: 'guide', version: 1 });
+    expect(answer.artifact!.preview).toContain('Mitochondria');
+    const stored = await getArtifactVersion(db, done.artifactId, 1);
+    expect(stored!.content).toBe('# Mitochondria\n\nThey make ATP via \\(\\Delta G\\).');
+    expect((await listArtifacts(db, notebookId)).some((item) => item.id === done.artifactId)).toBe(true);
+
+    // The tutor sees the artifact and rewrites it as version 2.
+    const update = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${artChat}/messages`,
+        JSON.stringify({ question: 'Make it shorter' }),
+        token
+      ),
+      String(artChat),
+      deps(
+        [`[[grounding:sources]] [[used:1]] [[artifact-update:${done.artifactId}]]\n`, '# Mitochondria\n\nATP.'],
+        (system) => {
+          expect(system).toContain(`id ${done.artifactId}: guide "Mitochondria"`);
+          expect(system).toContain('They make ATP');
+        }
+      )
+    );
+    const updateFrames = await readSse(update);
+    expect(updateFrames.find((frame) => frame.type === 'artifact_done')).toMatchObject({
+      artifactId: done.artifactId,
+      version: 2
+    });
+    const afterUpdate = await listMessages(db, artChat);
+    // No [[chat]] line: the chat gets a short pointer instead of the document.
+    expect(afterUpdate.messages[3]!.content).toContain('Notes tab');
+    expect(await listArtifactVersions(db, done.artifactId)).toHaveLength(2);
+
+    // Regenerating that answer rolls version 2 back.
+    await deleteMessagesAfter(db, artChat, afterUpdate.messages[2]!.id);
+    const versions = await listArtifactVersions(db, done.artifactId);
+    expect(versions.map((version) => version.version)).toEqual([1]);
+    // Deleting from the start removes the artifact it created.
+    await deleteMessagesAfter(db, artChat, afterUpdate.messages[0]!.id);
+    expect((await listArtifacts(db, notebookId)).some((item) => item.id === done.artifactId)).toBe(false);
+  });
+
+  it('ignores an update to an artifact from another chat', async () => {
+    const chatA = (await createConversation(db, notebookId, 'A')).id;
+    const chatB = (await createConversation(db, notebookId, 'B')).id;
+    const base: Partial<ChatDeps> = {
+      resolveLlmKey: async () => 'test-key',
+      search: async () => [{ ...searchHit, sourceId: 1 }],
+      genTitle: async () => undefined
+    };
+    const first = await readSse(
+      await messagePost(
+        db,
+        makeRequest(`http://x/api/chats/${chatA}/messages`, JSON.stringify({ question: 'Notes please' }), token),
+        String(chatA),
+        { ...base, completeStream: streamOf(['[[grounding:sources]] [[artifact:notes|Cells]]\n', 'Cells.']) }
+      )
+    );
+    const artifactId = (first.find((frame) => frame.type === 'artifact_done') as { artifactId: number })
+      .artifactId;
+    const other = await readSse(
+      await messagePost(
+        db,
+        makeRequest(`http://x/api/chats/${chatB}/messages`, JSON.stringify({ question: 'Change it' }), token),
+        String(chatB),
+        {
+          ...base,
+          completeStream: streamOf([`[[grounding:sources]] [[artifact-update:${artifactId}]]\n`, 'Plain answer.'])
+        }
+      )
+    );
+    expect(other.some((frame) => frame.type === 'artifact_start')).toBe(false);
+    expect(await listArtifactVersions(db, artifactId)).toHaveLength(1);
   });
 
   it('answers 404 for foreign or unknown chats', async () => {

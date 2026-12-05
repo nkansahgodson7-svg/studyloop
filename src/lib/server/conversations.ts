@@ -32,6 +32,17 @@ export interface ConversationSummary extends ConversationRow {
   preview: string;
 }
 
+export type ArtifactKind = 'guide' | 'notes' | 'sheet' | 'table';
+
+/** The artifact an answer wrote, as the chat card shows it. */
+export interface MessageArtifact {
+  id: number;
+  kind: ArtifactKind;
+  title: string;
+  version: number;
+  preview: string;
+}
+
 export interface ChatMessageRow {
   id: number;
   conversationId: number;
@@ -42,8 +53,19 @@ export interface ChatMessageRow {
   status: 'complete' | 'stopped' | 'error';
   /** Set when the answer is an inline quiz generated in this chat. */
   quizExamId: number | null;
+  /** Set when the answer wrote or updated an artifact. */
+  artifact: MessageArtifact | null;
   createdAt: string;
 }
+
+/** Message columns plus the artifact an answer produced, if any. */
+const MESSAGE_SELECT = `SELECT m.id, m.conversation_id, m.role, m.content, m.grounding, m.sources,
+         m.status, m.quiz_exam_id, m.created_at, m.artifact_id, m.artifact_version,
+         a.kind AS artifact_kind, a.title AS artifact_title,
+         (SELECT substr(v.content, 1, 400) FROM artifact_versions v
+           WHERE v.artifact_id = m.artifact_id AND v.version = m.artifact_version) AS artifact_preview
+       FROM chat_messages m
+       LEFT JOIN artifacts a ON a.id = m.artifact_id`;
 
 const CONVERSATION_COLUMNS =
   'id, notebook_id, title, title_source, created_at, updated_at';
@@ -100,6 +122,16 @@ export function rowToMessage(row: Record<string, InValue>): ChatMessageRow {
     sources: parseSources(row['sources']),
     status,
     quizExamId: row['quiz_exam_id'] == null ? null : Number(row['quiz_exam_id']),
+    artifact:
+      row['artifact_id'] != null && row['artifact_kind'] != null
+        ? {
+            id: Number(row['artifact_id']),
+            kind: String(row['artifact_kind']) as ArtifactKind,
+            title: String(row['artifact_title'] ?? ''),
+            version: Number(row['artifact_version'] ?? 1),
+            preview: String(row['artifact_preview'] ?? '')
+          }
+        : null,
     createdAt: String(row['created_at'])
   };
 }
@@ -225,10 +257,9 @@ export async function listMessages(
 ): Promise<MessagePage> {
   const limit = options.limit ?? MESSAGE_PAGE_SIZE;
   const result = await db.execute({
-    sql: `SELECT id, conversation_id, role, content, grounding, sources, status, quiz_exam_id, created_at
-          FROM chat_messages
-          WHERE conversation_id = ?${options.before != null ? ' AND id < ?' : ''}
-          ORDER BY id DESC
+    sql: `${MESSAGE_SELECT}
+          WHERE m.conversation_id = ?${options.before != null ? ' AND m.id < ?' : ''}
+          ORDER BY m.id DESC
           LIMIT ?`,
     args: [
       conversationId,
@@ -251,11 +282,14 @@ export async function createMessage(
     sources?: SourceRef[];
     status?: 'complete' | 'stopped' | 'error';
     quizExamId?: number | null;
+    artifactId?: number | null;
+    artifactVersion?: number | null;
   }
 ): Promise<ChatMessageRow> {
   const result = await db.execute({
-    sql: `INSERT INTO chat_messages (conversation_id, role, content, grounding, sources, status, quiz_exam_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO chat_messages
+            (conversation_id, role, content, grounding, sources, status, quiz_exam_id, artifact_id, artifact_version)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       conversationId,
       input.role,
@@ -263,12 +297,13 @@ export async function createMessage(
       input.grounding ?? null,
       JSON.stringify(input.sources ?? []),
       input.status ?? 'complete',
-      input.quizExamId ?? null
+      input.quizExamId ?? null,
+      input.artifactId ?? null,
+      input.artifactVersion ?? null
     ]
   });
   const row = await db.execute({
-    sql: `SELECT id, conversation_id, role, content, grounding, sources, status, quiz_exam_id, created_at
-          FROM chat_messages WHERE id = ?`,
+    sql: `${MESSAGE_SELECT} WHERE m.id = ?`,
     args: [Number(result.lastInsertRowid!)]
   });
   return rowToMessage(row.rows[0]!);
@@ -291,6 +326,33 @@ export async function deleteMessagesAfter(
   conversationId: number,
   messageId: number
 ): Promise<void> {
+  // Artifacts those answers wrote go with them: a version they added is
+  // removed, and an artifact they created is deleted.
+  const written = await db.execute({
+    sql: `SELECT artifact_id, artifact_version FROM chat_messages
+          WHERE conversation_id = ? AND id > ? AND artifact_id IS NOT NULL
+          ORDER BY id DESC`,
+    args: [conversationId, messageId]
+  });
+  for (const row of written.rows) {
+    const artifactId = Number(row['artifact_id']);
+    const version = Number(row['artifact_version']);
+    await db.batch([
+      { sql: 'DELETE FROM artifact_versions WHERE artifact_id = ? AND version >= ?', args: [artifactId, version] },
+      {
+        sql: `UPDATE artifacts SET current_version = COALESCE(
+                (SELECT MAX(version) FROM artifact_versions WHERE artifact_id = artifacts.id),
+                current_version)
+              WHERE id = ?`,
+        args: [artifactId]
+      },
+      {
+        sql: `DELETE FROM artifacts WHERE id = ?
+                AND NOT EXISTS (SELECT 1 FROM artifact_versions WHERE artifact_id = ?)`,
+        args: [artifactId, artifactId]
+      }
+    ]);
+  }
   await db.execute({
     sql: 'DELETE FROM chat_messages WHERE conversation_id = ? AND id > ?',
     args: [conversationId, messageId]
@@ -303,8 +365,7 @@ export async function messageOwned(
   messageId: number
 ): Promise<ChatMessageRow | null> {
   const result = await db.execute({
-    sql: `SELECT id, conversation_id, role, content, grounding, sources, status, quiz_exam_id, created_at
-          FROM chat_messages WHERE id = ? AND conversation_id = ?`,
+    sql: `${MESSAGE_SELECT} WHERE m.id = ? AND m.conversation_id = ?`,
     args: [messageId, conversationId]
   });
   const row = result.rows[0];
@@ -318,10 +379,9 @@ export async function previousUserMessage(
   messageId: number
 ): Promise<ChatMessageRow | null> {
   const result = await db.execute({
-    sql: `SELECT id, conversation_id, role, content, grounding, sources, status, quiz_exam_id, created_at
-          FROM chat_messages
-          WHERE conversation_id = ? AND id < ? AND role = 'user'
-          ORDER BY id DESC LIMIT 1`,
+    sql: `${MESSAGE_SELECT}
+          WHERE m.conversation_id = ? AND m.id < ? AND m.role = 'user'
+          ORDER BY m.id DESC LIMIT 1`,
     args: [conversationId, messageId]
   });
   const row = result.rows[0];
