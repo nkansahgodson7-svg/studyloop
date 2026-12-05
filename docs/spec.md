@@ -97,7 +97,7 @@ src/                → Next.js app
                       Turso in prod, local file in dev/tests)
   repo.ts           → all SQL lives here (parameterized only, async)
 docs/               → this spec + ADRs for decisions that outlive it
-tasks/              → plan.md, todo.md (per /plan convention)
+docs/plans/         → plan.md, todo.md (per /plan convention)
 src/**/*.test.ts    → colocated tests (repo tests run against a temp local file)
 ```
 

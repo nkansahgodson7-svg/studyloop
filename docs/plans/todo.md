@@ -1,6 +1,6 @@
 # StudyLoop MVP — Task Checklist
 
-Spec: `docs/spec.md` · Plan: `tasks/plan.md`
+Spec: `docs/spec.md` · Plan: `docs/plans/plan.md`
 
 ## Phase 1: Foundation
 
@@ -61,7 +61,7 @@ Spec: `docs/spec.md` · Plan: `tasks/plan.md`
 
 ## Phase 6: Quiz
 
-Spec: `tasks/quiz-spec.md` (confirmed 2026-11-16)- [x] Task 14: Quiz data layer + generation — new exam/item/attempt tables, shared
+Spec: `docs/plans/quiz-spec.md` (confirmed 2026-11-16)- [x] Task 14: Quiz data layer + generation — new exam/item/attempt tables, shared
   generation material, mixed-type batches ≤ 6 with a 40 s deadline — done
   2026-11-16. `src/lib/server/{quiz,quiz-generate,quiz-prompt}.ts` + tests;
   `generation-material.ts` extracted from `cards.ts`.
@@ -82,7 +82,7 @@ Spec: `tasks/quiz-spec.md` (confirmed 2026-11-16)- [x] Task 14: Quiz data layer 
 
 ## Phase 8: Pixel-perfect UI (frontend/ mockup → real app)
 
-Spec: `design.md` + `frontend/` mockup · Plan: `tasks/plan.md` Phase 8
+Spec: `design.md` + `frontend/` mockup · Plan: `docs/plans/plan.md` Phase 8
 Intent (confirmed 2026-10-26): visuals + motion + interactions indistinguishable
 from the mockup, on the real backend; mockup behavior wins where backend gaps exist.
 
