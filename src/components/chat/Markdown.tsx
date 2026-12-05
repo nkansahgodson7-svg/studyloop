@@ -9,7 +9,7 @@ type Block =
   | { type: "p"; text: string }
   | { type: "h"; level: number; text: string }
   | { type: "ul"; items: string[] }
-  | { type: "ol"; items: string[] }
+  | { type: "ol"; start: number; items: string[] }
   | { type: "code"; lang: string; code: string }
   | { type: "math"; tex: string }
   | { type: "table"; align: Align[]; head: string[]; rows: string[][] };
@@ -20,7 +20,8 @@ type Align = "left" | "center" | "right" | null;
 function stripControlMarkers(text: string): string {
   return text
     .replace(/\[\s*\[\s*grounding\s*:[^\]]*\]\s*\]/gi, "")
-    .replace(/\[\s*\[\s*used\s*:[^\]]*\]\s*\]/gi, "");
+    .replace(/\[\s*\[\s*used\s*:[^\]]*\]\s*\]/gi, "")
+    .replace(/\[\s*\[\s*(?:quiz|artifact|chat)\b[^\]]*\]\s*\]/gi, "");
 }
 
 function MathSpan({ tex, display }: { tex: string; display: boolean }) {
@@ -53,42 +54,80 @@ function MathSpan({ tex, display }: { tex: string; display: boolean }) {
   );
 }
 
-// Ordered so `**bold**` wins over `*em*`, code wins over everything, and maths
-// is captured before emphasis so `_`/`*` inside TeX are left untouched.
-const INLINE_RE =
-  /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\$(?!\s)[^$\n]*?[^\s$]\$)/g;
+// Code and maths are atomic: they are lifted out before emphasis is parsed,
+// so `*`/`_` inside TeX are left alone and emphasis can wrap a formula.
+const ATOM_RE =
+  /(`[^`\n]+`|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\$(?!\s)[^$\n]*?[^\s$]\$)/g;
+const EMPHASIS_RE = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_)/g;
+// Private-use characters mark where an atom was lifted out.
+const ATOM_MARK_RE = /(\d+)/g;
 
-function inline(text: string, keyPrefix: string): ReactNode[] {
-  const parts = text.split(INLINE_RE);
-  return parts.map((part, index) => {
+function renderAtom(atom: string, key: string): ReactNode {
+  if (atom.startsWith("`")) {
+    return <code key={key}>{atom.slice(1, -1)}</code>;
+  }
+  if (atom.startsWith("\\(")) {
+    return <MathSpan key={key} tex={atom.slice(2, -2)} display={false} />;
+  }
+  if (atom.startsWith("\\[") || atom.startsWith("$$")) {
+    return <MathSpan key={key} tex={atom.slice(2, -2)} display />;
+  }
+  return <MathSpan key={key} tex={atom.slice(1, -1)} display={false} />;
+}
+
+function restoreAtoms(text: string, atoms: string[], keyPrefix: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  ATOM_MARK_RE.lastIndex = 0;
+  while ((match = ATOM_MARK_RE.exec(text))) {
+    if (match.index > last) out.push(text.slice(last, match.index));
+    const key = `${keyPrefix}-a${match.index}`;
+    const atom = renderAtom(atoms[Number(match[1])] ?? "", key);
+    last = match.index + match[0].length;
+    // Punctuation right after a formula must not wrap onto a line of its own.
+    const punct = /^[.,;:!?)\]]+/.exec(text.slice(last))?.[0];
+    if (punct) {
+      out.push(
+        <span key={`${key}-p`} className="md-nowrap">
+          {atom}
+          {punct}
+        </span>
+      );
+      last += punct.length;
+      ATOM_MARK_RE.lastIndex = last;
+    } else {
+      out.push(atom);
+    }
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function emphasis(text: string, atoms: string[], keyPrefix: string): ReactNode[] {
+  return text.split(EMPHASIS_RE).map((part, index) => {
     if (part.length === 0) return null;
     const key = `${keyPrefix}-${index}`;
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return <code key={key}>{part.slice(1, -1)}</code>;
-    }
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return <strong key={key}>{inline(part.slice(2, -2), `${key}-b`)}</strong>;
+      return <strong key={key}>{emphasis(part.slice(2, -2), atoms, `${key}-b`)}</strong>;
     }
-    if (part.startsWith("\\(") && part.endsWith("\\)") && part.length > 4) {
-      return <MathSpan key={key} tex={part.slice(2, -2)} display={false} />;
+    if (
+      ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_"))) &&
+      part.length > 2
+    ) {
+      return <em key={key}>{emphasis(part.slice(1, -1), atoms, `${key}-i`)}</em>;
     }
-    if (part.startsWith("\\[") && part.endsWith("\\]") && part.length > 4) {
-      return <MathSpan key={key} tex={part.slice(2, -2)} display />;
-    }
-    if (part.startsWith("$$") && part.endsWith("$$") && part.length > 4) {
-      return <MathSpan key={key} tex={part.slice(2, -2)} display />;
-    }
-    if (part.startsWith("$") && part.endsWith("$") && part.length > 2) {
-      return <MathSpan key={key} tex={part.slice(1, -1)} display={false} />;
-    }
-    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-    if (part.startsWith("_") && part.endsWith("_") && part.length > 2) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-    return part;
+    return <span key={key}>{restoreAtoms(part, atoms, key)}</span>;
   });
+}
+
+function inline(text: string, keyPrefix: string): ReactNode[] {
+  const atoms: string[] = [];
+  const masked = text.replace(ATOM_RE, (atom) => {
+    atoms.push(atom);
+    return `${atoms.length - 1}`;
+  });
+  return emphasis(masked, atoms, keyPrefix);
 }
 
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(?:\|\s*:?-{1,}:?\s*)+\|?\s*$/;
@@ -249,16 +288,17 @@ function parse(text: string): Block[] {
       continue;
     }
 
-    const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    const ordered = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
     if (ordered) {
       const items: string[] = [];
+      const start = Number(ordered[1]) || 1;
       while (index < lines.length) {
         const item = /^\s*\d+[.)]\s+(.*)$/.exec(lines[index] ?? "");
         if (!item) break;
         items.push(item[1]!);
         index += 1;
       }
-      blocks.push({ type: "ol", items });
+      blocks.push({ type: "ol", start, items });
       continue;
     }
 
@@ -400,7 +440,7 @@ const Markdown = memo(function Markdown({ text }: { text: string }) {
         }
         if (block.type === "ol") {
           return (
-            <ol key={index}>
+            <ol key={index} start={block.start !== 1 ? block.start : undefined}>
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex}>{inline(item, `ol${index}-${itemIndex}`)}</li>
               ))}

@@ -1,4 +1,5 @@
 import { getJson } from "./api";
+import type { ArtifactKind } from "./artifacts";
 
 export type Grounding = "sources" | "general" | "mixed";
 export type MessageStatus = "complete" | "stopped" | "error";
@@ -31,6 +32,14 @@ export interface ChatMessage {
   status: MessageStatus;
   /** Set when this answer carries an inline quiz. */
   quizExamId: number | null;
+  /** Set when this answer wrote or updated an artifact. */
+  artifact?: {
+    id: number;
+    kind: ArtifactKind;
+    title: string;
+    version: number;
+    preview: string;
+  } | null;
   createdAt: string;
 }
 
@@ -101,6 +110,11 @@ export interface StreamHandlers {
   onDone?: (messageId: number, createdAt: string) => void;
   /** Real question counts from an inline quiz turn. */
   onQuizProgress?: (written: number, total: number) => void;
+  /** A quiz the tutor chose to attach could not be written; the answer stands. */
+  onQuizSkipped?: () => void;
+  /** The reply writes an artifact; its document arrives as artifact deltas. */
+  onArtifactStart?: (artifact: { id: number | null; kind: ArtifactKind; title: string }) => void;
+  onArtifactDelta?: (text: string) => void;
 }
 
 /**
@@ -172,6 +186,9 @@ export async function streamTurn(
         written?: number;
         total?: number;
         quizExamId?: number;
+        artifactId?: number | null;
+        kind?: ArtifactKind;
+        title?: string;
         error?: string;
         code?: string;
         retryable?: boolean;
@@ -189,6 +206,16 @@ export async function streamTurn(
         handlers.onDelta?.(parsed.text);
       } else if (parsed.type === "quiz_progress" && typeof parsed.total === "number") {
         handlers.onQuizProgress?.(parsed.written ?? 0, parsed.total);
+      } else if (parsed.type === "artifact_start" && parsed.kind) {
+        handlers.onArtifactStart?.({
+          id: parsed.artifactId ?? null,
+          kind: parsed.kind,
+          title: parsed.title ?? ""
+        });
+      } else if (parsed.type === "artifact_delta" && typeof parsed.text === "string") {
+        handlers.onArtifactDelta?.(parsed.text);
+      } else if (parsed.type === "quiz_skipped") {
+        handlers.onQuizSkipped?.();
       } else if (parsed.type === "done" && typeof parsed.messageId === "number") {
         handlers.onDone?.(parsed.messageId, parsed.createdAt ?? new Date().toISOString());
       } else if (parsed.type === "error") {

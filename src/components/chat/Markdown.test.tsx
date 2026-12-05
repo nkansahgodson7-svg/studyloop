@@ -29,6 +29,29 @@ describe('Markdown', () => {
     expect(container.querySelector('pre')?.textContent).toContain('const x = 1;');
   });
 
+  it('renders maths inside emphasis and keeps list numbering', async () => {
+    const { container } = render(
+      <Markdown
+        text={[
+          '1. **Determine definiteness**',
+          '',
+          '*Compute \\(x^{T}Bx\\) and check signs.*',
+          '',
+          '2. **Check idempotence**',
+          '',
+          'Product \\(a*b*c\\) and *x_1* stay intact.'
+        ].join('\n')}
+      />
+    );
+    const em = container.querySelector('em');
+    expect(em?.textContent).toContain('and check signs.');
+    await waitFor(() => expect(em?.querySelector('.katex')).not.toBeNull());
+    expect(em?.textContent).not.toContain('\\(');
+    const lists = container.querySelectorAll('ol');
+    expect(lists[1]?.getAttribute('start')).toBe('2');
+    expect(container.textContent).not.toContain('\\(a*b*c\\)');
+  });
+
   it('keeps a partially streamed code fence readable', () => {
     const { container } = render(<Markdown text={'```py\nprint(1)'} />);
     expect(container.querySelector('pre')?.textContent).toBe('print(1)');

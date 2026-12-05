@@ -158,6 +158,20 @@ describe('quiz generation helpers', () => {
     expect(parsed.rejected).toBe(1);
     expect(parseGeneratedBatch('not json', new Set(['mcq'])).items).toHaveLength(0);
   });
+
+  it('reads LaTeX the model left unescaped, prose around the array, and wrapped arrays', () => {
+    const raw = String.raw`Here are your questions:
+[{"kind":"truefalse","topic":"Definiteness","prompt":"The matrix \(B=\begin{bmatrix}2&-1\end{bmatrix}\) has \(\theta > \frac{1}{2}\).","answer":true,"explanation":"Both eigenvalues are positive."}]
+Good luck!`;
+    const parsed = parseGeneratedBatch(raw, new Set(['truefalse']));
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]?.prompt).toBe(
+      String.raw`The matrix \(B=\begin{bmatrix}2&-1\end{bmatrix}\) has \(\theta > \frac{1}{2}\).`
+    );
+
+    const wrapped = JSON.stringify({ questions: [mcq(1)] });
+    expect(parseGeneratedBatch(wrapped, new Set(['mcq'])).items).toHaveLength(1);
+  });
 });
 
 describe('quizGenerate()', () => {

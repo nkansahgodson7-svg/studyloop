@@ -29,6 +29,8 @@ import {
 import ChatDrawer from "./ChatDrawer";
 import Composer from "./Composer";
 import MessageBubble from "./MessageBubble";
+import ArtifactCard from "./ArtifactCard";
+import type { ArtifactKind } from "@/lib/client/artifacts";
 
 interface StreamState {
   userText: string | null;
@@ -37,6 +39,8 @@ interface StreamState {
   grounding: Grounding | null;
   sources: ChatSourceRef[];
   quiz: { written: number; total: number } | null;
+  /** An artifact this turn is writing, with its document so far. */
+  artifact: { id: number | null; kind: ArtifactKind; title: string; text: string } | null;
 }
 
 interface TurnError {
@@ -304,7 +308,7 @@ export default function ChatScreen({
     setTurnError(null);
     stickRef.current = true;
     setAtBottom(true);
-    setStream({ ...seed, text: "", grounding: null, sources: [], quiz: null });
+    setStream({ ...seed, text: "", grounding: null, sources: [], quiz: null, artifact: null });
     let userId = seed.userMessageId;
 
     try {
@@ -319,7 +323,14 @@ export default function ChatScreen({
           onDelta: (text) =>
             setStream((prev) => (prev ? { ...prev, text: prev.text + text } : prev)),
           onQuizProgress: (written, total) =>
-            setStream((prev) => (prev ? { ...prev, quiz: { written, total } } : prev))
+            setStream((prev) => (prev ? { ...prev, quiz: { written, total } } : prev)),
+          onQuizSkipped: () => setStream((prev) => (prev ? { ...prev, quiz: null } : prev)),
+          onArtifactStart: (artifact) =>
+            setStream((prev) => (prev ? { ...prev, artifact: { ...artifact, text: "" } } : prev)),
+          onArtifactDelta: (text) =>
+            setStream((prev) =>
+              prev?.artifact ? { ...prev, artifact: { ...prev.artifact, text: prev.artifact.text + text } } : prev
+            )
         },
         controller.signal
       );
@@ -565,6 +576,7 @@ export default function ChatScreen({
             <MessageBubble
               key={message.id}
               message={message}
+              notebookId={notebookId}
               busy={Boolean(stream)}
               error={
                 turnError?.userMessageId === message.id ? turnError.message : null
@@ -597,6 +609,38 @@ export default function ChatScreen({
                   busy
                 />
               ) : null}
+              {stream.artifact ? (
+                <div className="chat-turn chat-turn--ai">
+                  <div className="msg msg--ai">
+                    <ArtifactCard
+                      notebookId={notebookId}
+                      id={stream.artifact.id}
+                      kind={stream.artifact.kind}
+                      title={stream.artifact.title}
+                      writing={!stream.quiz && stream.text.length === 0}
+                      liveText={stream.artifact.text}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              {/* The answer stays in view when the tutor follows it with a quiz. */}
+              {(!stream.quiz && !stream.artifact) || stream.text.length > 0 ? (
+                <MessageBubble
+                  message={{
+                    id: -2,
+                    conversationId: streamConversationId,
+                    role: "assistant",
+                    content: stream.text,
+                    grounding: stream.grounding,
+                    sources: stream.sources,
+                    status: "complete",
+                    quizExamId: null,
+                    createdAt: new Date().toISOString()
+                  }}
+                  streaming={!stream.quiz}
+                  busy
+                />
+              ) : null}
               {stream.quiz ? (
                 <div className="chat-quiz-pending">
                   <GenerationProgress
@@ -622,23 +666,7 @@ export default function ChatScreen({
                     hint="Answer it right here — it’s saved in the Quiz tab too."
                   />
                 </div>
-              ) : (
-                <MessageBubble
-                  message={{
-                    id: -2,
-                    conversationId: streamConversationId,
-                    role: "assistant",
-                    content: stream.text,
-                    grounding: stream.grounding,
-                    sources: stream.sources,
-                    status: "complete",
-                    quizExamId: null,
-                    createdAt: new Date().toISOString()
-                  }}
-                  streaming
-                  busy
-                />
-              )}
+              ) : null}
             </>
           ) : null}
 
