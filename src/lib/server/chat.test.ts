@@ -13,6 +13,7 @@ import {
   messagePost,
   messageRegenerate,
   messageRetry,
+  parseControlLine,
   resolveLlmKey,
   type ChatDeps,
   type PromptExcerpt
@@ -150,6 +151,10 @@ describe('chat conversations', () => {
     expect(wantsQuiz('Quiz me on this')).toBe(true);
     expect(wantsQuiz('Can you quiz me on chapter 3?')).toBe(true);
     expect(wantsQuiz('Explain cellular respiration')).toBe(false);
+    expect(wantsQuiz('Test me on enzymes')).toBe(true);
+    expect(wantsQuiz('Give me a quick quiz')).toBe(true);
+    expect(wantsQuiz('What is a test statistic?')).toBe(false);
+    expect(quizFocus('Test me on enzymes')).toBe('enzymes');
     expect(quizFocus('Quiz me on this')).toBe('');
     expect(quizFocus('Quiz me on the Calvin cycle')).toBe('the Calvin cycle');
     expect(quizFocus('Can you quiz me about enzymes?')).toBe('enzymes');
@@ -489,6 +494,78 @@ describe('chat conversations', () => {
     expect(stored).toHaveLength(5);
     const exams = await listQuizExams(db, notebookId, userId);
     expect(exams.some((exam) => exam.id === done?.quizExamId)).toBe(true);
+  });
+
+  it('reads a quiz topic from the control line without leaking it', () => {
+    expect(parseControlLine('[[grounding:sources]] [[used:1]] [[quiz:Matrix definiteness]]')).toEqual({
+      label: 'sources',
+      used: [1],
+      quiz: 'Matrix definiteness'
+    });
+    expect(parseControlLine('[[grounding:general]] [[used:]]')?.quiz).toBeNull();
+  });
+
+  it('attaches a quiz after an answer when the tutor asks for one', async () => {
+    const autoChat = (await createConversation(db, notebookId, 'Study guide')).id;
+    const res = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${autoChat}/messages`,
+        JSON.stringify({ question: 'Make me a study guide on mitochondria' }),
+        token
+      ),
+      String(autoChat),
+      {
+        resolveLlmKey: async () => 'test-key',
+        search: async () => [{ ...searchHit, sourceId: 1 }],
+        completeStream: streamOf([
+          '[[grounding:sources]] [[used:1]]',
+          ' [[quiz:Mitochondria and ATP]]\n',
+          '## Mitochondria\nThey make ATP. A quick quiz follows.'
+        ]),
+        quiz: { completeBatch: async () => JSON.stringify(inlineQuizBatch()) },
+        genTitle: async () => undefined
+      }
+    );
+    const frames = await readSse(res);
+    const text = frames
+      .filter((frame) => frame.type === 'delta')
+      .map((frame) => frame.text)
+      .join('');
+    expect(text).not.toContain('[[');
+    expect(frames.some((frame) => frame.type === 'done')).toBe(true);
+    const quizDone = frames.find((frame) => frame.type === 'quiz_done') as
+      | { quizExamId?: number }
+      | undefined;
+    expect(quizDone?.quizExamId).toBeGreaterThan(0);
+
+    const page = await listMessages(db, autoChat);
+    expect(page.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'assistant']);
+    expect(page.messages[1]!.content).toContain('## Mitochondria');
+    expect(page.messages[2]).toMatchObject({ quizExamId: quizDone?.quizExamId });
+
+    // Right after a quiz the tutor is told not to add another, and is ignored if it does.
+    const again = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${autoChat}/messages`,
+        JSON.stringify({ question: 'And the cristae?' }),
+        token
+      ),
+      String(autoChat),
+      {
+        resolveLlmKey: async () => 'test-key',
+        search: async () => [{ ...searchHit, sourceId: 1 }],
+        completeStream: (_key, system) => {
+          expect(system).toContain('do not add [[quiz');
+          return iterOf(['[[grounding:sources]] [[used:1]] [[quiz:Cristae]]\n', 'Folds.']);
+        },
+        quiz: { completeBatch: async () => JSON.stringify(inlineQuizBatch()) },
+        genTitle: async () => undefined
+      }
+    );
+    const againFrames = await readSse(again);
+    expect(againFrames.some((frame) => frame.type === 'quiz_progress')).toBe(false);
   });
 
   it('answers 404 for foreign or unknown chats', async () => {

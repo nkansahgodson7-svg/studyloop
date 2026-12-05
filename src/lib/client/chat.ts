@@ -101,6 +101,8 @@ export interface StreamHandlers {
   onDone?: (messageId: number, createdAt: string) => void;
   /** Real question counts from an inline quiz turn. */
   onQuizProgress?: (written: number, total: number) => void;
+  /** A quiz the tutor chose to attach could not be written; the answer stands. */
+  onQuizSkipped?: () => void;
 }
 
 /**
@@ -189,6 +191,8 @@ export async function streamTurn(
         handlers.onDelta?.(parsed.text);
       } else if (parsed.type === "quiz_progress" && typeof parsed.total === "number") {
         handlers.onQuizProgress?.(parsed.written ?? 0, parsed.total);
+      } else if (parsed.type === "quiz_skipped") {
+        handlers.onQuizSkipped?.();
       } else if (parsed.type === "done" && typeof parsed.messageId === "number") {
         handlers.onDone?.(parsed.messageId, parsed.createdAt ?? new Date().toISOString());
       } else if (parsed.type === "error") {

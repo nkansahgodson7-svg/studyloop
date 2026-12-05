@@ -319,7 +319,8 @@ export default function ChatScreen({
           onDelta: (text) =>
             setStream((prev) => (prev ? { ...prev, text: prev.text + text } : prev)),
           onQuizProgress: (written, total) =>
-            setStream((prev) => (prev ? { ...prev, quiz: { written, total } } : prev))
+            setStream((prev) => (prev ? { ...prev, quiz: { written, total } } : prev)),
+          onQuizSkipped: () => setStream((prev) => (prev ? { ...prev, quiz: null } : prev))
         },
         controller.signal
       );
@@ -597,6 +598,24 @@ export default function ChatScreen({
                   busy
                 />
               ) : null}
+              {/* The answer stays in view when the tutor follows it with a quiz. */}
+              {!stream.quiz || stream.text.length > 0 ? (
+                <MessageBubble
+                  message={{
+                    id: -2,
+                    conversationId: streamConversationId,
+                    role: "assistant",
+                    content: stream.text,
+                    grounding: stream.grounding,
+                    sources: stream.sources,
+                    status: "complete",
+                    quizExamId: null,
+                    createdAt: new Date().toISOString()
+                  }}
+                  streaming={!stream.quiz}
+                  busy
+                />
+              ) : null}
               {stream.quiz ? (
                 <div className="chat-quiz-pending">
                   <GenerationProgress
@@ -622,23 +641,7 @@ export default function ChatScreen({
                     hint="Answer it right here — it’s saved in the Quiz tab too."
                   />
                 </div>
-              ) : (
-                <MessageBubble
-                  message={{
-                    id: -2,
-                    conversationId: streamConversationId,
-                    role: "assistant",
-                    content: stream.text,
-                    grounding: stream.grounding,
-                    sources: stream.sources,
-                    status: "complete",
-                    quizExamId: null,
-                    createdAt: new Date().toISOString()
-                  }}
-                  streaming
-                  busy
-                />
-              )}
+              ) : null}
             </>
           ) : null}
 

@@ -22,7 +22,7 @@ import {
   type SourceRef
 } from './conversations';
 import { generateConversationTitle } from './chat-title';
-import { maybeQuizTurn } from './chat-quiz';
+import { maybeQuizTurn, quizRecently, writeInlineQuiz } from './chat-quiz';
 import type { QuizGenerateDeps } from './quiz-generate';
 
 export { CHAT_QUESTION_MAX };
@@ -80,10 +80,16 @@ export const GROUNDING_RULES = [
   'The first line must be exactly: [[grounding:sources|general|mixed]] [[used:1,3]]',
   '- sources: the answer comes from the excerpts; general: from general knowledge; mixed: both.',
   '- used lists the excerpt numbers you actually relied on (leave empty when general).',
+  '- Optionally end that first line with [[quiz:topic]] (topic: 2-6 words) and the app will attach a short interactive quiz on that topic after your answer.',
+  '  Add it only when a quiz clearly helps right now: you are writing a study guide, summary or revision notes, or the student has worked through one topic over several questions and is ready to check their understanding.',
+  '  Most answers do not get one. Never for small talk, a quick lookup, or when the student asked not to be quizzed. When you add it, do not also write practice questions in the answer; end with one short sentence saying a quiz follows.',
   'The answer itself starts on the second line and never contains another control marker.'
 ].join('\n');
 
-export function buildSystemPrompt(items: PromptExcerpt[]): string {
+export function buildSystemPrompt(
+  items: PromptExcerpt[],
+  options: { allowQuiz?: boolean } = {}
+): string {
   const excerpts = items
     .map((item) => `[${item.n}] (${item.sourceTitle}) ${item.text}`)
     .join('\n');
@@ -95,7 +101,10 @@ export function buildSystemPrompt(items: PromptExcerpt[]): string {
     items.length > 0 ? '<excerpts>' : '<excerpts>(none retrieved)</excerpts>',
     ...(items.length > 0 ? [excerpts, '</excerpts>'] : []),
     '',
-    'If no excerpts are relevant, set grounding to general and answer from knowledge.'
+    'If no excerpts are relevant, set grounding to general and answer from knowledge.',
+    ...(options.allowQuiz === false
+      ? ['A quiz was given in this chat moments ago: do not add [[quiz:...]] this time.']
+      : [])
   ].join('\n');
 }
 
@@ -117,10 +126,12 @@ export function buildUserPrompt(items: PromptExcerpt[], question: string): strin
 export interface GroundingControl {
   label: Grounding;
   used: number[];
+  /** Topic of a quiz the model wants attached after the answer. */
+  quiz: string | null;
 }
 
 const CONTROL_RE =
-  /^\s*\[\[grounding:(sources|general|mixed)\]\]\s*(?:\[\[used:([0-9,\s]*)\]\])?\s*$/i;
+  /^\s*\[\[grounding:(sources|general|mixed)\]\]\s*(?:\[\[used:([0-9,\s]*)\]\])?\s*(?:\[\[quiz:([^\]\n]{0,120})\]\])?\s*$/i;
 
 export function parseControlLine(line: string): GroundingControl | null {
   const match = CONTROL_RE.exec(line.trim());
@@ -131,7 +142,8 @@ export function parseControlLine(line: string): GroundingControl | null {
     .split(',')
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isInteger(value) && value > 0);
-  return { label: match[1]!.toLowerCase() as Grounding, used };
+  const quiz = (match[3] ?? '').trim().slice(0, 80);
+  return { label: match[1]!.toLowerCase() as Grounding, used, quiz: quiz.length > 0 ? quiz : null };
 }
 
 /**
@@ -157,15 +169,10 @@ class ControlLineGate {
       this.control = parseControlLine(first);
       return rest;
     }
-    const control = parseControlLine(this.buffer);
-    if (control) {
-      this.control = control;
-      this.resolved = true;
-      this.buffer = '';
-      return '';
-    }
+    // Wait for the newline even once the line parses: a used or quiz marker
+    // may still follow and would otherwise leak into the answer.
     // Not a control line (or too long to be one): release it to the user.
-    if (this.buffer.length > 160 || !/^\s*\[/.test(this.buffer)) {
+    if (this.buffer.length > 280 || !/^\s*\[/.test(this.buffer)) {
       const text = this.buffer;
       this.buffer = '';
       this.resolved = true;
@@ -288,7 +295,8 @@ async function answerTurn(
   const allRefs = refsFor(hits, titles);
   const fallbackLabel: Grounding = hits.length > 0 ? 'sources' : 'general';
 
-  const system = buildSystemPrompt(items);
+  const allowQuiz = !(await quizRecently(db, ctx.conversation.id));
+  const system = buildSystemPrompt(items, { allowQuiz });
   const prompt = buildUserPrompt(items, ctx.userMessage.content);
   const messages: ChatMessageInput[] = [...ctx.history, { role: 'user', content: prompt }];
 
@@ -315,10 +323,12 @@ async function answerTurn(
       let usedRefs: SourceRef[] = allRefs;
       const gate = new ControlLineGate();
       let groundingSent = false;
+      let quizTopic: string | null = null;
 
       const applyControl = (control: GroundingControl | null) => {
         if (!control) return;
         grounding = control.label;
+        quizTopic = allowQuiz && hits.length > 0 ? control.quiz : null;
         const wanted = new Set(control.used);
         const picked = allRefs.filter((_, index) => wanted.has(index + 1));
         usedRefs = control.label === 'general' ? [] : picked.length > 0 ? picked : allRefs;
@@ -380,6 +390,40 @@ async function answerTurn(
 
         if (ctx.conversation.title === DEFAULT_TITLE && ctx.conversation.titleSource === 'auto') {
           void genTitle(db, ctx.conversation, ctx.apiKey, ctx.userId).catch(() => undefined);
+        }
+
+        // The tutor chose to follow this answer with a quiz. The answer is
+        // already saved, so a quiz that cannot be written is simply skipped.
+        if (quizTopic && !aborted) {
+          const topic = quizTopic;
+          const result = await writeInlineQuiz(
+            db,
+            req,
+            {
+              conversation: ctx.conversation,
+              userId: ctx.userId,
+              apiKey: ctx.apiKey,
+              focus: topic,
+              intro: (count) =>
+                `Check your understanding: a ${count}-question quiz on ${topic}. It's saved in the Quiz tab too.`
+            },
+            send,
+            { quiz: deps.quiz }
+          ).catch((error: unknown) => {
+            console.error('automatic chat quiz failed', error);
+            return null;
+          });
+          if (result?.ok) {
+            send({
+              type: 'quiz_done',
+              messageId: result.message.id,
+              createdAt: result.message.createdAt,
+              quizExamId: result.examId
+            });
+          } else if (result) {
+            console.warn('automatic chat quiz skipped', result.status, result.error);
+            send({ type: 'quiz_skipped' });
+          }
         }
       } catch (error) {
         if (aborted) {
