@@ -94,7 +94,7 @@ export const GROUNDING_RULES = [
   '- used lists the excerpt numbers you actually relied on (leave empty when general).',
   '- Optionally end that first line with [[quiz:topic]] (topic: 2-6 words) and the app will attach a short interactive quiz on that topic after your answer.',
   '  Add it only when a quiz clearly helps right now: you are writing a study guide, summary or revision notes, or the student has worked through one topic over several questions and is ready to check their understanding.',
-  '  Most answers do not get one. Never for small talk, a quick lookup, or when the student asked not to be quizzed. When you add it, do not also write practice questions in the answer; end with one short sentence saying a quiz follows.',
+  '  Most answers do not get one. Never for small talk, a quick lookup, or when the student asked not to be quizzed. A single self-check or practice question is not a quiz: ask it in the answer (or use a Reveal block), and only use the marker for a topic the excerpts actually cover. When you add it, do not also write practice questions in the answer; end with one short sentence saying a quiz follows.',
   'The answer itself starts on the second line and never contains another control marker (except the [[chat]] line of an artifact).',
   '',
   'Artifacts (study material the student keeps):',
