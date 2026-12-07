@@ -120,3 +120,15 @@ describe('Markdown', () => {
     expect(container.textContent).toContain('<img');
   });
 });
+
+describe('Markdown openui block', () => {
+  it('renders a fenced openui block as components, not code', async () => {
+    const { container } = render(
+      <Markdown
+        text={['```openui', 'root = Stack([a])', 'a = Callout("tip", "Hello tip")', '```'].join('\n')}
+      />
+    );
+    await waitFor(() => expect(container.querySelector('.oui-callout')?.textContent).toBe('Hello tip'));
+    expect(container.querySelector('pre')).toBeNull();
+  });
+});

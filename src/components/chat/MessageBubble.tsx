@@ -174,7 +174,7 @@ export default function MessageBubble({
           />
         ) : null}
         {hasText ? (
-          <Markdown text={message.content} />
+          <Markdown text={message.content} streaming={streaming} />
         ) : streaming && !message.artifact ? (
           <div className="msg__body">
             <span className="msg__status" role="status">

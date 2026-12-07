@@ -5,6 +5,7 @@ import { resolveLlmKey } from './llm-key';
 import { listSources, searchChunks, type ChunkHit } from './ingest/ingest';
 import { LLM_CHAT_LIMIT, rateLimitResponse } from './ratelimit';
 import { CHAT_QUESTION_MAX } from '../chat-limits';
+import { OPENUI_PROMPT } from '../openui-library';
 import {
   createMessage,
   DEFAULT_TITLE,
@@ -115,6 +116,8 @@ export function buildSystemPrompt(
     'You are StudyLoop, an educational study tutor for this notebook.',
     '',
     GROUNDING_RULES,
+    '',
+    OPENUI_PROMPT,
     '',
     items.length > 0 ? '<excerpts>' : '<excerpts>(none retrieved)</excerpts>',
     ...(items.length > 0 ? [excerpts, '</excerpts>'] : []),
@@ -260,7 +263,7 @@ export async function* groqDeltas(
     signal,
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
+      model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
       stream: true,
       temperature: 0.2,
       // A ceiling, not a cost. Reasoning models spend part of it thinking, and a
