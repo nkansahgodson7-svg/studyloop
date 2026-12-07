@@ -5,7 +5,7 @@ import { resolveLlmKey } from './llm-key';
 import { listSources, searchChunks, type ChunkHit } from './ingest/ingest';
 import { LLM_CHAT_LIMIT, rateLimitResponse } from './ratelimit';
 import { CHAT_QUESTION_MAX } from '../chat-limits';
-import { OPENUI_PROMPT } from '../openui-library';
+import { OPENUI_PROMPT } from '../openui-prompt';
 import {
   createMessage,
   DEFAULT_TITLE,
