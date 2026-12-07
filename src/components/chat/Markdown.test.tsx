@@ -121,14 +121,32 @@ describe('Markdown', () => {
   });
 });
 
-describe('Markdown openui block', () => {
-  it('renders a fenced openui block as components, not code', async () => {
-    const { container } = render(
-      <Markdown
-        text={['```openui', 'root = Stack([a])', 'a = Callout("tip", "Hello tip")', '```'].join('\n')}
-      />
-    );
-    await waitFor(() => expect(container.querySelector('.oui-callout')?.textContent).toBe('Hello tip'));
+describe('Markdown visual block', () => {
+  const html = '<svg id="pic"></svg><script>1</script>';
+
+  it('renders a closed visual block in a sandboxed, network-less iframe', async () => {
+    const { container } = render(<Markdown text={['```visual', html, '```'].join('\n')} />);
+    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull());
+    const frame = container.querySelector('iframe')!;
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+    const doc = frame.getAttribute('srcdoc') ?? '';
+    expect(doc).toContain(html);
+    expect(doc).toContain("default-src 'none'");
     expect(container.querySelector('pre')).toBeNull();
+  });
+
+  it('shows a placeholder, not an iframe, while the block is still streaming', () => {
+    const { container } = render(<Markdown text={['```visual', '<svg>'].join('\n')} streaming />);
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.textContent).toContain('Drawing visual');
+  });
+
+  it('ignores size messages that do not come from its own iframe', async () => {
+    const { container } = render(<Markdown text={['```visual', html, '```'].join('\n')} />);
+    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull());
+    const frame = container.querySelector('iframe')!;
+    const before = frame.style.height;
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'viz-height', h: 700 }, source: window }));
+    expect(frame.style.height).toBe(before);
   });
 });

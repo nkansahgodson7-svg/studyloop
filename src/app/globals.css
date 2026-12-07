@@ -6761,16 +6761,10 @@ picture {
 }
 
 /* OpenUI rich blocks inside chat answers */
-.oui { margin: 0.75rem 0; }
-.oui-stack { display: grid; gap: 0.6rem; }
-.oui-callout { margin: 0; padding: 0.6rem 0.8rem; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); }
-.oui-callout--tip, .oui-callout--key { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-.oui-callout--warning { border-color: var(--ink); color: var(--ink); }
-.oui-steps { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.3rem; }
-.oui-scroll { overflow-x: auto; }
-.oui-table { border-collapse: collapse; width: 100%; }
-.oui-table th, .oui-table td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left; }
-.oui-table th { background: var(--surface-2); }
-.oui-reveal { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 0.5rem 0.8rem; }
-.oui-reveal summary { cursor: pointer; font-weight: 600; }
-.oui-reveal p { margin: 0.5rem 0 0; }
+.viz { margin: 0.9rem 0; }
+.viz__frame { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); transition: height 0.2s ease; }
+.viz--pending { padding: 1.4rem 1rem; border: 1px dashed var(--line-strong); border-radius: var(--r-sm); color: var(--muted); font-size: 0.9rem; text-align: center; animation: viz-pulse 1.4s ease-in-out infinite; }
+@keyframes viz-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .viz--pending { animation: none; } .viz__frame { transition: none; } }
+.viz__error { margin-top: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+.viz__toggle { border: 0; background: none; padding: 0; color: var(--brand); text-decoration: underline; cursor: pointer; font: inherit; }

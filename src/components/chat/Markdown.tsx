@@ -5,15 +5,15 @@ import "katex/dist/katex.min.css";
 import { Icon } from "@/components/ui/icons";
 import { loadKatex, renderTex } from "@/lib/client/katex";
 
-// Loaded on demand: the OpenUI runtime is only needed for answers that contain a rich block.
-const OpenUiBlock = lazy(() => import("./OpenUiBlock"));
+// Loaded on demand: only answers that contain a visual need the iframe renderer.
+const VisualBlock = lazy(() => import("./VisualBlock"));
 
 type Block =
   | { type: "p"; text: string }
   | { type: "h"; level: number; text: string }
   | { type: "ul"; items: string[] }
   | { type: "ol"; start: number; items: string[] }
-  | { type: "code"; lang: string; code: string }
+  | { type: "code"; lang: string; code: string; closed: boolean }
   | { type: "math"; tex: string }
   | { type: "table"; align: Align[]; head: string[]; rows: string[][] };
 
@@ -217,8 +217,9 @@ function parse(text: string): Block[] {
         code.push(lines[index] ?? "");
         index += 1;
       }
+      const closed = index < lines.length;
       index += 1; // closing fence (or end of a still-streaming block)
-      blocks.push({ type: "code", lang: fence[1] ?? "", code: code.join("\n") });
+      blocks.push({ type: "code", lang: fence[1] ?? "", code: code.join("\n"), closed });
       continue;
     }
 
@@ -337,6 +338,14 @@ function parse(text: string): Block[] {
   return blocks;
 }
 
+function VisualPending() {
+  return (
+    <div className="viz viz--pending" role="status">
+      Drawing visual…
+    </div>
+  );
+}
+
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -381,10 +390,15 @@ const Markdown = memo(function Markdown({ text, streaming = false }: { text: str
   return (
     <div className="md">
       {blocks.map((block, index) => {
-        if (block.type === "code" && block.lang === "openui") {
+        if (block.type === "code" && block.lang === "visual") {
+          const ready = block.closed || !streaming;
           return (
-            <Suspense key={index} fallback={null}>
-              <OpenUiBlock code={block.code} streaming={streaming} />
+            <Suspense key={index} fallback={<VisualPending />}>
+              {ready ? (
+                <VisualBlock html={block.code} fallback={<CodeBlock lang="visual" code={block.code} />} />
+              ) : (
+                <VisualPending />
+              )}
             </Suspense>
           );
         }
