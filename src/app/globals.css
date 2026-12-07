@@ -6760,11 +6760,10 @@ picture {
   white-space: nowrap;
 }
 
-/* OpenUI rich blocks inside chat answers */
-.viz { margin: 0.9rem 0; }
-.viz__frame { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); transition: height 0.2s ease; }
-.viz--pending { padding: 1.4rem 1rem; border: 1px dashed var(--line-strong); border-radius: var(--r-sm); color: var(--muted); font-size: 0.9rem; text-align: center; animation: viz-pulse 1.4s ease-in-out infinite; }
-@keyframes viz-pulse { 50% { opacity: 0.55; } }
-@media (prefers-reduced-motion: reduce) { .viz--pending { animation: none; } .viz__frame { transition: none; } }
-.viz__error { margin-top: 0.4rem; font-size: 0.85rem; color: var(--muted); }
-.viz__toggle { border: 0; background: none; padding: 0; color: var(--brand); text-decoration: underline; cursor: pointer; font: inherit; }
+/* Placeholder for an interactive visual while its spec streams in (the visuals' own styles load with them). */
+.g-pending { display: grid; gap: 8px; margin: 14px 0; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.g-pending__bar { height: 10px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--paper-2), var(--surface-2)); background-size: 200% 100%; animation: g-shimmer 1.4s ease-in-out infinite; }
+.g-pending__bar + .g-pending__bar { width: 62%; }
+.g-pending__label { font-size: 0.8rem; color: var(--muted); }
+@keyframes g-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .g-pending__bar { animation: none; } }

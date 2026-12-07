@@ -5,8 +5,8 @@ import "katex/dist/katex.min.css";
 import { Icon } from "@/components/ui/icons";
 import { loadKatex, renderTex } from "@/lib/client/katex";
 
-// Loaded on demand: only answers that contain a visual need the iframe renderer.
-const VisualBlock = lazy(() => import("./VisualBlock"));
+// Loaded on demand: only answers that contain an interactive visual need the registry and motion.
+const GenUiBlock = lazy(() => import("@/components/genui/GenUiBlock"));
 
 type Block =
   | { type: "p"; text: string }
@@ -124,7 +124,7 @@ function emphasis(text: string, atoms: string[], keyPrefix: string): ReactNode[]
   });
 }
 
-function inline(text: string, keyPrefix: string): ReactNode[] {
+export function inline(text: string, keyPrefix: string): ReactNode[] {
   const atoms: string[] = [];
   const masked = text.replace(ATOM_RE, (atom) => {
     atoms.push(atom);
@@ -340,8 +340,10 @@ function parse(text: string): Block[] {
 
 function VisualPending() {
   return (
-    <div className="viz viz--pending" role="status">
-      Drawing visual…
+    <div className="g-pending" role="status">
+      <span className="g-pending__bar" />
+      <span className="g-pending__bar" />
+      <span className="g-pending__label">Building visual…</span>
     </div>
   );
 }
@@ -390,15 +392,12 @@ const Markdown = memo(function Markdown({ text, streaming = false }: { text: str
   return (
     <div className="md">
       {blocks.map((block, index) => {
-        if (block.type === "code" && block.lang === "visual") {
+        if (block.type === "code" && block.lang === "ui") {
+          // Half-streamed JSON is not a spec yet: wait for the closing fence.
           const ready = block.closed || !streaming;
           return (
             <Suspense key={index} fallback={<VisualPending />}>
-              {ready ? (
-                <VisualBlock html={block.code} fallback={<CodeBlock lang="visual" code={block.code} />} />
-              ) : (
-                <VisualPending />
-              )}
+              {ready ? <GenUiBlock source={block.code} /> : <VisualPending />}
             </Suspense>
           );
         }
