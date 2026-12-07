@@ -1,9 +1,12 @@
 "use client";
 
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useState, type ReactNode } from "react";
 import "katex/dist/katex.min.css";
 import { Icon } from "@/components/ui/icons";
 import { loadKatex, renderTex } from "@/lib/client/katex";
+
+// Loaded on demand: the OpenUI runtime is only needed for answers that contain a rich block.
+const OpenUiBlock = lazy(() => import("./OpenUiBlock"));
 
 type Block =
   | { type: "p"; text: string }
@@ -373,11 +376,18 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
  * Memoised on `text`: a streaming answer re-renders the whole thread on every
  * delta, and re-parsing unchanged earlier answers is what makes that janky.
  */
-const Markdown = memo(function Markdown({ text }: { text: string }) {
+const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const blocks = parse(text);
   return (
     <div className="md">
       {blocks.map((block, index) => {
+        if (block.type === "code" && block.lang === "openui") {
+          return (
+            <Suspense key={index} fallback={null}>
+              <OpenUiBlock code={block.code} streaming={streaming} />
+            </Suspense>
+          );
+        }
         if (block.type === "code") {
           return <CodeBlock key={index} lang={block.lang} code={block.code} />;
         }
