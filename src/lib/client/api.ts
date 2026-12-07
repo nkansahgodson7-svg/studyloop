@@ -3,11 +3,21 @@ export interface ApiError extends Error {
   code?: string;
 }
 
+/** Takes a response the page's HTML started fetching (see EarlyFetch); each one is used once. */
+function takeEarly(url: string): Promise<Response> | undefined {
+  if (typeof window === "undefined") return undefined;
+  const store = (window as { __slEarly?: Record<string, Promise<Response>> }).__slEarly;
+  const early = store?.[url];
+  if (early) delete store[url];
+  return early;
+}
+
 export async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const early = init ? undefined : takeEarly(url);
+  const res = await (early ?? fetch(url, {
     ...init,
     headers: { accept: "application/json", ...((init?.headers ?? {}) as Record<string, string>) }
-  });
+  }));
   if (!res.ok) {
     let message = `Request failed: ${res.status}`;
     let code: string | undefined;

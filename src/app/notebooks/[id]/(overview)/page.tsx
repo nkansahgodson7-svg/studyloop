@@ -2,18 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { Icon, TONES, plural } from "@/components/ui/icons";
 import { useSheet } from "@/components/ui/Sheet";
 import { useToast } from "@/components/ui/Toast";
 import { SheetFrame } from "@/components/ui/Sheet";
-import AddSourceSheetContent from "@/components/notebook/AddSourceSheet";
-import ChatListPanel from "@/components/chat/ChatListPanel";
-import { NotebookMenuSheet } from "@/components/notebook/NotebookMenuSheet";
-import GenerateCardsSheetContent from "@/components/notebook/GenerateCardsSheet";
-import SourcePreviewSheetContent from "@/components/notebook/SourcePreviewSheet";
-import ExamListPanel from "@/components/quiz/ExamListPanel";
-import NotesPanel from "@/components/notebook/NotesPanel";
+
+// Sheets and non-default tabs load on demand: the overview's first paint needs none of them.
+const AddSourceSheetContent = dynamic(() => import("@/components/notebook/AddSourceSheet"));
+const ChatListPanel = dynamic(() => import("@/components/chat/ChatListPanel"));
+const NotebookMenuSheet = dynamic(() =>
+  import("@/components/notebook/NotebookMenuSheet").then((m) => m.NotebookMenuSheet)
+);
+const GenerateCardsSheetContent = dynamic(() => import("@/components/notebook/GenerateCardsSheet"));
+const SourcePreviewSheetContent = dynamic(() => import("@/components/notebook/SourcePreviewSheet"));
+const ExamListPanel = dynamic(() => import("@/components/quiz/ExamListPanel"));
+const NotesPanel = dynamic(() => import("@/components/notebook/NotesPanel"));
 import { sourceDisplay, sourceMetaDisplay } from "@/lib/client/source-display";
 import { dueCount, loadNotebook, peekNotebook, type NotebookBundle, type NotebookCard } from "@/lib/client/notebook-data";
 import { scorePercent } from "@/lib/quiz";

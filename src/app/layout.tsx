@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import localFont from 'next/font/local';
 import { Analytics } from '@vercel/analytics/next';
 
 import { AppShell } from "@/components/AppShell";
@@ -8,6 +9,17 @@ import { SPLASH_BOOT_SCRIPT, SplashScreen } from "@/components/SplashScreen";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/fraunces/opsz.css";
 import "./globals.css";
+
+// The Latin Fraunces face through next/font, so it is preloaded: headings are the
+// LCP element and the CSS-only import was discovered late. The fontsource import
+// above still supplies latin-ext and Vietnamese glyphs (e.g. Twi ɛ, ɔ) on demand.
+const fraunces = localFont({
+  src: '../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2',
+  variable: '--font-fraunces',
+  weight: '100 900',
+  display: 'swap',
+  adjustFontFallback: false
+});
 
 export const metadata: Metadata = {
   title: {
@@ -52,7 +64,7 @@ export default function RootLayout({
   children
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={fraunces.variable} suppressHydrationWarning>
       <head>
         {/* Decides before first paint whether the opening animation plays. */}
         <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
