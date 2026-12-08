@@ -45,13 +45,10 @@ function Breakdown({ title, rows }: { title: string; rows: QuizBreakdownRow[] })
                   {Math.round(row.earned * 10) / 10} / {row.max}
                 </span>
               </div>
-              <div style={{ height: 6, borderRadius: 999, background: "var(--line)", overflow: "hidden" }}>
+              <div className="quiz-bar">
                 <div
-                  style={{
-                    height: "100%",
-                    width: `${Math.round(pct * 100)}%`,
-                    background: pct >= 0.7 ? "var(--sage-strong, #7d9a72)" : "var(--brand)"
-                  }}
+                  className={`quiz-bar__fill${pct >= 0.7 ? " is-strong" : ""}`}
+                  style={{ width: `${Math.round(pct * 100)}%` }}
                 />
               </div>
             </div>
@@ -190,8 +187,8 @@ export default function QuizResultsPage() {
       </div>
 
       <div className="px stack--16">
-        <div className="card card--flat hstack" style={{ gap: 18, alignItems: "center" }}>
-          <Ring pct={pct} size={96} label="score" />
+        <div className="card card--flat hstack quiz-score" style={{ gap: 18, alignItems: "center" }}>
+          <Ring pct={pct} size={96} light label="score" />
           <div className="stack--6 grow">
             <p className="h3">
               {Math.round(result.earned * 10) / 10} of {result.max} points
@@ -240,12 +237,12 @@ export default function QuizResultsPage() {
             {result.items.map((item, position) => {
               const wrong = item.score < 1;
               return (
-                <div key={item.id} className="card card--flat stack--8">
+                <div key={item.id} className={`card card--flat stack--8 quiz-review${wrong ? " is-wrong" : " is-right"}`}>
                   <div className="hstack" style={{ justifyContent: "space-between", gap: 10 }}>
                     <span className="tiny muted">
                       {position + 1} · {item.topic || "General"}
                     </span>
-                    <span className="badge" style={{ gap: 5 }}>
+                    <span className="badge quiz-review__mark" style={{ gap: 5 }}>
                       {wrong ? <Icon name="close" size={13} /> : <Icon name="check" size={13} />}
                       {scorePercent(item.score)}%
                     </span>

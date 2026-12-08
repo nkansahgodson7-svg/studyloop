@@ -109,7 +109,7 @@ export default function HomePage() {
               <Ring pct={summary.mastery / 100} size={96} label="mastery" />
             </div>
             <div className="hero__foot">
-              <span className="small" style={{ color: "rgba(247,243,231,.76)" }}>
+              <span className="small">
                 {due ? `${plural(due, "card")} due today` : "All caught up"}
               </span>
               <Link className="btn btn--sm" href={due ? "/review" : "/library"}>

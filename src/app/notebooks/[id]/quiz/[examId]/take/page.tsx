@@ -292,7 +292,7 @@ export default function QuizTakePage() {
         </button>
         <span className="topbar__title grow">{exam.title}</span>
         {remaining != null ? (
-          <span className="badge" aria-label="Time remaining">
+          <span className="badge badge--neutral" aria-label="Time remaining">
             <Icon name="clock" size={14} /> {formatClock(remaining)}
           </span>
         ) : (
@@ -304,15 +304,8 @@ export default function QuizTakePage() {
 
       <div className="px stack--16">
         <div className="stack--6" aria-hidden="true">
-          <div
-            style={{
-              height: 6,
-              borderRadius: 999,
-              background: "var(--line)",
-              overflow: "hidden"
-            }}
-          >
-            <div style={{ height: "100%", width: `${progress}%`, background: "var(--brand)" }} />
+          <div className="quiz-progress">
+            <div className="quiz-progress__fill" style={{ width: `${progress}%` }} />
           </div>
           <div className="hstack" style={{ justifyContent: "space-between" }}>
             <span className="tiny muted">
@@ -326,74 +319,79 @@ export default function QuizTakePage() {
           </div>
         </div>
 
-        <div className="card" style={{ padding: 20 }}>
-          <div className="hstack" style={{ gap: 8, marginBottom: 10 }}>
-            <span className="badge">{item.topic || "General"}</span>
-            <span className="tiny muted">{kindLabel(item.kind)}</span>
+        <div key={item.id} className="quiz-step stack--16">
+          <div className="card quiz-question" style={{ padding: 20 }}>
+            <div className="hstack" style={{ gap: 8, marginBottom: 10 }}>
+              <span className="badge badge--neutral">{item.topic || "General"}</span>
+              <span className="tiny muted">{kindLabel(item.kind)}</span>
+            </div>
+            <Markdown text={item.prompt} />
           </div>
-          <Markdown text={item.prompt} />
-        </div>
 
-        <div className="stack--8">
-          {item.kind === "mcq" || item.kind === "truefalse" || item.kind === "multi" ? (
-            (item.kind === "truefalse" ? ["True", "False"] : item.options).map((option, optionIndex) => {
-              const value = answers[String(item.id)];
-              const isSelected =
-                item.kind === "multi"
-                  ? Array.isArray(value) && value.includes(optionIndex)
-                  : item.kind === "truefalse"
-                    ? value === (optionIndex === 0)
-                    : value === optionIndex;
-              return (
-                <button
-                  key={`${item.id}-${optionIndex}`}
-                  className={`kind ${isSelected ? "is-selected" : ""}`}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    if (item.kind === "multi") toggleMulti(optionIndex);
-                    else if (item.kind === "truefalse") setAnswer(optionIndex === 0);
-                    else setAnswer(optionIndex);
-                  }}
-                >
-                  <span className="grow">
-                    <span className="kind__title" style={{ display: "block" }}>
-                      {option}
+          <div className="stack--8">
+            {item.kind === "mcq" || item.kind === "truefalse" || item.kind === "multi" ? (
+              (item.kind === "truefalse" ? ["True", "False"] : item.options).map((option, optionIndex) => {
+                const value = answers[String(item.id)];
+                const isSelected =
+                  item.kind === "multi"
+                    ? Array.isArray(value) && value.includes(optionIndex)
+                    : item.kind === "truefalse"
+                      ? value === (optionIndex === 0)
+                      : value === optionIndex;
+                return (
+                  <button
+                    key={`${item.id}-${optionIndex}`}
+                    className={`kind quiz-option${item.kind === "multi" ? " quiz-option--multi" : ""}${isSelected ? " is-selected" : ""}`}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      if (item.kind === "multi") toggleMulti(optionIndex);
+                      else if (item.kind === "truefalse") setAnswer(optionIndex === 0);
+                      else setAnswer(optionIndex);
+                    }}
+                  >
+                    <span className="quiz-option__key" aria-hidden="true">
+                      {String.fromCharCode(65 + optionIndex)}
                     </span>
-                  </span>
-                  {isSelected ? <Icon name="check" size={18} /> : null}
-                </button>
-              );
-            })
-          ) : item.kind === "fillin" ? (
-            <div className="field">
-              <label className="label" htmlFor="quizAnswer">
-                Your answer
-              </label>
-              <input
-                className="input"
-                id="quizAnswer"
-                type="text"
-                value={typeof answers[String(item.id)] === "string" ? (answers[String(item.id)] as string) : ""}
-                placeholder="Type the missing word or phrase"
-                onChange={(event) => setAnswer(event.target.value)}
-              />
-            </div>
-          ) : (
-            <div className="field">
-              <label className="label" htmlFor="quizAnswer">
-                Your answer
-              </label>
-              <textarea
-                className="textarea"
-                id="quizAnswer"
-                value={typeof answers[String(item.id)] === "string" ? (answers[String(item.id)] as string) : ""}
-                placeholder="Explain in your own words"
-                maxLength={4000}
-                onChange={(event) => setAnswer(event.target.value)}
-              />
-            </div>
-          )}
+                    <span className="grow">
+                      <span className="kind__title" style={{ display: "block" }}>
+                        {option}
+                      </span>
+                    </span>
+                    {isSelected ? <Icon name="check" size={18} /> : null}
+                  </button>
+                );
+              })
+            ) : item.kind === "fillin" ? (
+              <div className="field">
+                <label className="label" htmlFor="quizAnswer">
+                  Your answer
+                </label>
+                <input
+                  className="input"
+                  id="quizAnswer"
+                  type="text"
+                  value={typeof answers[String(item.id)] === "string" ? (answers[String(item.id)] as string) : ""}
+                  placeholder="Type the missing word or phrase"
+                  onChange={(event) => setAnswer(event.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="field">
+                <label className="label" htmlFor="quizAnswer">
+                  Your answer
+                </label>
+                <textarea
+                  className="textarea"
+                  id="quizAnswer"
+                  value={typeof answers[String(item.id)] === "string" ? (answers[String(item.id)] as string) : ""}
+                  placeholder="Explain in your own words"
+                  maxLength={4000}
+                  onChange={(event) => setAnswer(event.target.value)}
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="hstack" style={{ gap: 10 }}>

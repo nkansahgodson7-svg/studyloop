@@ -19,9 +19,14 @@ export function TabBar() {
   const shownPath = pendingTarget ?? pathname;
   const path = rootPath(shownPath);
   const visible = tabVisibleFor(shownPath);
+  const activeIndex = TABS.findIndex((tab) => tab.href === path);
 
   return (
-    <nav className={`tabbar ${visible ? "is-visible" : ""}`} aria-label="Primary">
+    <nav
+      className={`tabbar ${visible ? "is-visible" : ""}${activeIndex >= 0 ? " has-active" : ""}`}
+      aria-label="Primary"
+      style={{ "--tab": Math.max(activeIndex, 0) } as React.CSSProperties}
+    >
       {TABS.map((tab) => {
         const active = path === tab.href;
         const busy = active && pendingTarget !== null;
