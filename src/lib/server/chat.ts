@@ -5,7 +5,6 @@ import { resolveLlmKey } from './llm-key';
 import { listSources, searchChunks, type ChunkHit } from './ingest/ingest';
 import { LLM_CHAT_LIMIT, rateLimitResponse } from './ratelimit';
 import { CHAT_QUESTION_MAX } from '../chat-limits';
-import { OPENUI_PROMPT } from '../openui-prompt';
 import {
   createMessage,
   DEFAULT_TITLE,
@@ -94,7 +93,7 @@ export const GROUNDING_RULES = [
   '- used lists the excerpt numbers you actually relied on (leave empty when general).',
   '- Optionally end that first line with [[quiz:topic]] (topic: 2-6 words) and the app will attach a short interactive quiz on that topic after your answer.',
   '  Add it only when a quiz clearly helps right now: you are writing a study guide, summary or revision notes, or the student has worked through one topic over several questions and is ready to check their understanding.',
-  '  Most answers do not get one. Never for small talk, a quick lookup, or when the student asked not to be quizzed. When you add it, do not also write practice questions in the answer; end with one short sentence saying a quiz follows.',
+  '  Most answers do not get one. Never for small talk, a quick lookup, or when the student asked not to be quizzed. A single self-check or practice question is not a quiz: ask it in the answer (or use a Reveal block), and only use the marker for a topic the excerpts actually cover. When you add it, do not also write practice questions in the answer; end with one short sentence saying a quiz follows.',
   'The answer itself starts on the second line and never contains another control marker (except the [[chat]] line of an artifact).',
   '',
   'Artifacts (study material the student keeps):',
@@ -103,6 +102,22 @@ export const GROUNDING_RULES = [
   '- Then write the complete document in Markdown, with headings. After it, write a line containing only [[chat]] and then one or two sentences for the chat: what you made and anything you left out.',
   '- To change an artifact listed under "Artifacts already in this chat", end the first line with [[artifact-update:ID]] instead and write the complete new version, then [[chat]] and a short note of what changed.',
   '- Never use an artifact for explanations, short answers or follow-up questions. Use at most one artifact marker per reply.'
+].join('\n');
+
+/** Generative visuals: the client renders a ```visual block in a sandboxed iframe with no network. */
+export const VISUAL_PROMPT = [
+  'Visuals: when a picture or interaction teaches better than prose (a process, geometry, a graph of a function, a data structure, cause and effect), add ONE fenced block with the language `visual` inside your markdown answer, with prose around it.',
+  'Most answers need no visual. Never use one for a plain fact, a definition or a short answer.',
+  'The block holds an HTML fragment (no <html>, <head> or <body>): inline <style>, <svg>, <canvas> and vanilla <script> only. No external URLs, libraries, fonts or images; nothing can load.',
+  'Prefer interaction when a parameter matters: a slider, a step button, a toggle. Label everything; keep text short.',
+  'No LaTeX inside the block (it is not rendered there): write m, x², √2 as plain text. SVG y grows downward: plot maths coordinates as svgY = -y, and check that every point you mark really lies where the maths says.',
+  'Width 100% and responsive; height at most 500px. Colours: use CSS variables var(--ink), var(--muted), var(--line), var(--surface-2), var(--brand), var(--accent), var(--sky), var(--sage), var(--butter), var(--rose).',
+  'Example:',
+  '```visual',
+  '<label>slope m: <input id="m" type="range" min="-3" max="3" step="0.5" value="1"> <b id="v">1</b></label>',
+  '<svg viewBox="-5 -5 10 10" width="100%" height="220"><path d="M-5 0H5M0-5V5" stroke="var(--line)" stroke-width=".05"/><line id="l" stroke="var(--brand)" stroke-width=".12"/></svg>',
+  '<script>const m=document.getElementById("m"),l=document.getElementById("l");function d(){const k=+m.value;document.getElementById("v").textContent=k;l.setAttribute("x1",-5);l.setAttribute("y1",5*k);l.setAttribute("x2",5);l.setAttribute("y2",-5*k);}m.oninput=d;d();</script>',
+  '```'
 ].join('\n');
 
 export function buildSystemPrompt(
@@ -117,7 +132,7 @@ export function buildSystemPrompt(
     '',
     GROUNDING_RULES,
     '',
-    OPENUI_PROMPT,
+    VISUAL_PROMPT,
     '',
     items.length > 0 ? '<excerpts>' : '<excerpts>(none retrieved)</excerpts>',
     ...(items.length > 0 ? [excerpts, '</excerpts>'] : []),

@@ -26,7 +26,7 @@ export const QUIZ_GENERATION_SYSTEM = [
   '- Short-answer prompts ask the student to explain, derive, compare or apply.',
   '- Use the requested topic label per question, 2-4 words, consistent across the batch.',
   '- Keep prompts under 300 characters, options under 120, explanations under 400.',
-  '- Cover the whole supplied material evenly; do not cluster on the first paragraph.',
+  '- Cover the whole supplied material evenly; do not cluster on the first paragraph. Exception: when a Focus instruction is given, EVERY question must be about that focus and supported by the material. If the material does not cover the focus, return [] rather than asking about other topics.',
   '- Write exactly the number of questions requested per kind. If you cannot, return fewer rather than inventing facts.'
 ].join('\n');
 
