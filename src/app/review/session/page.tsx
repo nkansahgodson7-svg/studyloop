@@ -85,9 +85,13 @@ function ReviewSession() {
   const practice = search.get("practice") === "1" || notebookParam === "all" || batchId !== null;
   const [session, setSession] = useState<SessionState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [peek, setPeek] = useState(false); // showing the question again after reveal
+  const draggedRef = useRef(false);
   const [summary, setSummary] = useState<UserSummary | null>(null);
   const sessionRef = useRef<SessionState | null>(null);
   const gradingRef = useRef(false);
+  const cardIndex = session?.index;
+  useEffect(() => setPeek(false), [cardIndex]);
   const cardRef = useRef<HTMLButtonElement | null>(null);
   const swipeRef = useRef<{
     pointerId: number | null;
@@ -327,6 +331,7 @@ function ReviewSession() {
     const onDown = (event: PointerEvent) => {
       if (swipe.committed) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
+      draggedRef.current = false;
       swipe.pointerId = event.pointerId;
       swipe.startX = event.clientX;
       swipe.startY = event.clientY;
@@ -343,6 +348,7 @@ function ReviewSession() {
       if (swipe.pointerId !== event.pointerId || swipe.committed) return;
       swipe.rawX = event.clientX - swipe.startX;
       swipe.rawY = event.clientY - swipe.startY;
+      if (Math.abs(swipe.rawX) + Math.abs(swipe.rawY) > 8) draggedRef.current = true;
       const horizontal = axisOf() === "x";
       const dragX = horizontal ? swipe.rawX : swipe.rawX * 0.2;
       const dragY = horizontal ? swipe.rawY * 0.2 : swipe.rawY;
@@ -500,7 +506,7 @@ function ReviewSession() {
       <p className="eyebrow">Prompt</p>
       <p className="flash__prompt">{entry.front}</p>
       <p className="flash__hint">
-        <Icon name="eye" size={14} /> Tap to reveal
+        <Icon name="eye" size={14} /> {revealed ? "Tap to see the answer" : "Tap to reveal"}
       </p>
     </>
   );
@@ -514,7 +520,7 @@ function ReviewSession() {
         </p>
       </div>
       <p className="flash__hint">
-        <Icon name="rotate" size={14} /> Swipe or tap a grade
+        <Icon name="rotate" size={14} /> Swipe or tap a grade · tap card for question
       </p>
     </>
   );
@@ -545,10 +551,13 @@ function ReviewSession() {
             ref={cardRef}
             className={`flash${revealed ? " flash--swipe" : ""}`}
             type="button"
-            aria-label={revealed ? "Answer revealed" : "Reveal answer"}
-            onClick={() => !revealed && setSession((prev) => (prev ? { ...prev, revealed: true } : prev))}
+            aria-label={!revealed ? "Reveal answer" : peek ? "Show answer" : "Show question again"}
+            onClick={() => {
+              if (!revealed) setSession((prev) => (prev ? { ...prev, revealed: true } : prev));
+              else if (!draggedRef.current) setPeek((v) => !v);
+            }}
           >
-            {revealed ? answer : prompt}
+            {revealed && !peek ? answer : prompt}
           </button>
         </div>
       </div>
