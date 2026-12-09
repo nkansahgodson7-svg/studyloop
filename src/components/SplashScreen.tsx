@@ -51,7 +51,7 @@ export function SplashScreen() {
         <div className="splash-word">
           Study<span>Loop</span>
         </div>
-        <div className="splash-tagline">Capture · understand · recall · repeat</div>
+        <div className="splash-tagline">Notes in. Memory out.</div>
       </div>
     </div>
   );

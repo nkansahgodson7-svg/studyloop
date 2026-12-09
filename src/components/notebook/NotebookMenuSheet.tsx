@@ -93,10 +93,10 @@ export function NotebookMenuSheet({ deps }: { deps: NotebookMenuDeps }) {
           <button
             className="setting-row"
             type="button"
-            style={{ color: "#a63a17" }}
+            style={{ color: "var(--accent-ink)" }}
             onClick={deps.onDelete}
           >
-            <span className="setting-row__icon" style={{ background: "var(--accent-soft)", color: "#a63a17" }}>
+            <span className="setting-row__icon" style={{ background: "var(--accent-soft)", color: "var(--accent-ink)" }}>
               <Icon name="trash" size={18} />
             </span>
             <span className="setting-row__main">

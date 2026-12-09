@@ -121,32 +121,33 @@ describe('Markdown', () => {
   });
 });
 
-describe('Markdown visual block', () => {
-  const html = '<svg id="pic"></svg><script>1</script>';
+describe('Markdown generative UI block', () => {
+  const ui = (spec: object) => ['```ui', JSON.stringify(spec), '```'].join('\n');
 
-  it('renders a closed visual block in a sandboxed, network-less iframe', async () => {
-    const { container } = render(<Markdown text={['```visual', html, '```'].join('\n')} />);
-    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull());
-    const frame = container.querySelector('iframe')!;
-    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
-    const doc = frame.getAttribute('srcdoc') ?? '';
-    expect(doc).toContain(html);
-    expect(doc).toContain("default-src 'none'");
+  it('renders a valid spec through the registry, with engine-computed steps', async () => {
+    const { container } = render(<Markdown text={ui({ type: 'binary-search', array: [1, 3, 5, 7], target: 7 })} />);
+    await waitFor(() => expect(container.querySelector('.g-figure--bs')).not.toBeNull());
+    expect(container.querySelectorAll('.g-bs__cell')).toHaveLength(4);
+    expect(container.textContent).toContain('Step 1');
     expect(container.querySelector('pre')).toBeNull();
   });
 
-  it('shows a placeholder, not an iframe, while the block is still streaming', () => {
-    const { container } = render(<Markdown text={['```visual', '<svg>'].join('\n')} streaming />);
-    expect(container.querySelector('iframe')).toBeNull();
-    expect(container.textContent).toContain('Drawing visual');
+  it('waits for the closing fence before parsing while streaming', () => {
+    const { container } = render(<Markdown text={'```ui\n{"type":"quiz",'} streaming />);
+    expect(container.querySelector('.g-pending')).not.toBeNull();
+    expect(container.querySelector('.g-figure')).toBeNull();
   });
 
-  it('ignores size messages that do not come from its own iframe', async () => {
-    const { container } = render(<Markdown text={['```visual', html, '```'].join('\n')} />);
-    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull());
-    const frame = container.querySelector('iframe')!;
-    const before = frame.style.height;
-    window.dispatchEvent(new MessageEvent('message', { data: { type: 'viz-height', h: 700 }, source: window }));
-    expect(frame.style.height).toBe(before);
+  it('shows a calm error for an invalid spec instead of rendering it', async () => {
+    const { container } = render(<Markdown text={ui({ type: 'binary-search', array: [9, 1], target: 1 })} />);
+    await waitFor(() => expect(container.querySelector('.g-problem')).not.toBeNull());
+    expect(container.textContent).toContain('sorted');
+  });
+
+  it('never runs a legacy visual block: it is shown as code', () => {
+    const { container } = render(<Markdown text={['```visual', '<script>window.__ran = 1</script>', '```'].join('\n')} />);
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.querySelector('pre')?.textContent).toContain('<script>');
+    expect((window as { __ran?: number }).__ran).toBeUndefined();
   });
 });

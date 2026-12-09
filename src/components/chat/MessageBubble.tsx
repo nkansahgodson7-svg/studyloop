@@ -157,7 +157,7 @@ export default function MessageBubble({
 
   return (
     <div className="chat-turn chat-turn--ai">
-      <div className="msg msg--ai" aria-busy={streaming && !hasText ? true : undefined}>
+      <div className={`msg msg--ai${streaming ? " is-streaming" : ""}`} aria-busy={streaming && !hasText ? true : undefined}>
         {message.status === "stopped" ? (
           <div className="msg__meta">
             <span className="msg__badge">Stopped</span>
@@ -178,7 +178,11 @@ export default function MessageBubble({
         ) : streaming && !message.artifact ? (
           <div className="msg__body">
             <span className="msg__status" role="status">
-              <Icon name="clock" size={14} />
+              <span className="msg__dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
               Thinking…
             </span>
           </div>

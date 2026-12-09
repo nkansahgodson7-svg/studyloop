@@ -100,7 +100,6 @@ export default function SettingsPage() {
     <ScreenSection className="has-tabbar">
       <div className="greet">
         <div className="greet__text">
-          <p className="eyebrow">Account</p>
           <h1 className="h1">Settings</h1>
         </div>
       </div>

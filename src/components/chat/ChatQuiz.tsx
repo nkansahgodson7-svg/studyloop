@@ -329,7 +329,7 @@ export default function ChatQuiz({ examId }: { examId: number }) {
 
       <div className="chat-quiz__question">
         <div className="hstack" style={{ gap: 8, marginBottom: 8 }}>
-          <span className="badge">{item.topic || "General"}</span>
+          <span className="badge badge--neutral">{item.topic || "General"}</span>
           <span className="tiny muted">{kindLabel(item)}</span>
         </div>
         <div className="chat-quiz__prompt">
@@ -350,7 +350,7 @@ export default function ChatQuiz({ examId }: { examId: number }) {
               return (
                 <button
                   key={`${item.id}-${optionIndex}`}
-                  className={`chat-quiz__option${isSelected ? " is-selected" : ""}`}
+                  className={`chat-quiz__option quiz-option${item.kind === "multi" ? " quiz-option--multi" : ""}${isSelected ? " is-selected" : ""}`}
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => {
@@ -359,7 +359,10 @@ export default function ChatQuiz({ examId }: { examId: number }) {
                     else setAnswer(optionIndex);
                   }}
                 >
-                  <span>{option}</span>
+                  <span className="quiz-option__key" aria-hidden="true">
+                    {String.fromCharCode(65 + optionIndex)}
+                  </span>
+                  <span className="chat-quiz__optionText">{option}</span>
                   {isSelected ? <Icon name="check" size={16} /> : null}
                 </button>
               );

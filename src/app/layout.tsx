@@ -8,6 +8,7 @@ import { SPLASH_BOOT_SCRIPT, SplashScreen } from "@/components/SplashScreen";
 // Self-hosted variable fonts (same-origin, no render-blocking third-party @import).
 import "@fontsource-variable/inter";
 import "@fontsource-variable/fraunces/opsz.css";
+import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "./globals.css";
 
 // The Latin Fraunces face through next/font, so it is preloaded: headings are the
@@ -17,6 +18,15 @@ const fraunces = localFont({
   src: '../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2',
   variable: '--font-fraunces',
   weight: '100 900',
+  display: 'swap',
+  adjustFontFallback: false
+});
+
+// Headings face (--font-heading), preloaded for the same LCP reason.
+const bricolage = localFont({
+  src: '../../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2',
+  variable: '--font-bricolage',
+  weight: '200 800',
   display: 'swap',
   adjustFontFallback: false
 });
@@ -48,7 +58,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#F5F1E8',
+  themeColor: '#EEF1F7',
   colorScheme: 'light',
   viewportFit: 'cover',
   interactiveWidget: 'resizes-content'
@@ -64,7 +74,7 @@ export default function RootLayout({
   children
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={fraunces.variable} suppressHydrationWarning>
+    <html lang="en" className={`${fraunces.variable} ${bricolage.variable}`} suppressHydrationWarning>
       <head>
         {/* Decides before first paint whether the opening animation plays. */}
         <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />

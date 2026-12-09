@@ -1,4 +1,5 @@
 import type { Client } from '@libsql/client';
+import { GENUI_PROMPT } from '../genui/schema';
 import { NextResponse } from 'next/server';
 import { errorResponse, requireUser } from './auth';
 import { resolveLlmKey } from './llm-key';
@@ -104,22 +105,6 @@ export const GROUNDING_RULES = [
   '- Never use an artifact for explanations, short answers or follow-up questions. Use at most one artifact marker per reply.'
 ].join('\n');
 
-/** Generative visuals: the client renders a ```visual block in a sandboxed iframe with no network. */
-export const VISUAL_PROMPT = [
-  'Visuals: when a picture or interaction teaches better than prose (a process, geometry, a graph of a function, a data structure, cause and effect), add ONE fenced block with the language `visual` inside your markdown answer, with prose around it.',
-  'Most answers need no visual. Never use one for a plain fact, a definition or a short answer.',
-  'The block holds an HTML fragment (no <html>, <head> or <body>): inline <style>, <svg>, <canvas> and vanilla <script> only. No external URLs, libraries, fonts or images; nothing can load.',
-  'Prefer interaction when a parameter matters: a slider, a step button, a toggle. Label everything; keep text short.',
-  'No LaTeX inside the block (it is not rendered there): write m, x², √2 as plain text. SVG y grows downward: plot maths coordinates as svgY = -y, and check that every point you mark really lies where the maths says.',
-  'Width 100% and responsive; height at most 500px. Colours: use CSS variables var(--ink), var(--muted), var(--line), var(--surface-2), var(--brand), var(--accent), var(--sky), var(--sage), var(--butter), var(--rose).',
-  'Example:',
-  '```visual',
-  '<label>slope m: <input id="m" type="range" min="-3" max="3" step="0.5" value="1"> <b id="v">1</b></label>',
-  '<svg viewBox="-5 -5 10 10" width="100%" height="220"><path d="M-5 0H5M0-5V5" stroke="var(--line)" stroke-width=".05"/><line id="l" stroke="var(--brand)" stroke-width=".12"/></svg>',
-  '<script>const m=document.getElementById("m"),l=document.getElementById("l");function d(){const k=+m.value;document.getElementById("v").textContent=k;l.setAttribute("x1",-5);l.setAttribute("y1",5*k);l.setAttribute("x2",5);l.setAttribute("y2",-5*k);}m.oninput=d;d();</script>',
-  '```'
-].join('\n');
-
 export function buildSystemPrompt(
   items: PromptExcerpt[],
   options: { allowQuiz?: boolean; artifacts?: string } = {}
@@ -132,7 +117,7 @@ export function buildSystemPrompt(
     '',
     GROUNDING_RULES,
     '',
-    VISUAL_PROMPT,
+    GENUI_PROMPT,
     '',
     items.length > 0 ? '<excerpts>' : '<excerpts>(none retrieved)</excerpts>',
     ...(items.length > 0 ? [excerpts, '</excerpts>'] : []),

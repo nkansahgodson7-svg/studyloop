@@ -615,7 +615,7 @@ export default function NotebookScreen() {
       </div>
 
       <div className="px">
-        <div className="segmented" role="tablist" aria-label="Notebook sections">
+        <div className="segmented nb-tabs" role="tablist" aria-label="Notebook sections">
           {tabs.map(([value, label]) => (
             <button
               key={value}
@@ -631,7 +631,7 @@ export default function NotebookScreen() {
         </div>
       </div>
 
-      <div className="tabpanel px">
+      <div key={tab} className="tabpanel tabpanel--enter px">
         {tab === "overview" ? (
           <OverviewPanelView
             bundle={bundle}

@@ -127,9 +127,9 @@ export default function ExamListPanel({
                 </span>
                 <span className="row__trail">
                   {exam.activeAttempt ? (
-                    <span className="badge">Resume</span>
+                    <span className="badge badge--neutral">Resume</span>
                   ) : exam.bestScore != null ? (
-                    <span className="badge">{scorePercent(exam.bestScore)}%</span>
+                    <span className="badge badge--neutral">{scorePercent(exam.bestScore)}%</span>
                   ) : null}
                   <Icon name="chevron" size={18} />
                 </span>

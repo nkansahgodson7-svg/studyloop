@@ -73,7 +73,6 @@ export default function SignupPage() {
       <div className="auth">
         <div className="auth__brand">
           <span className="auth__orb" aria-hidden="true" />
-          <p className="eyebrow">AI study workspace</p>
           <h1 className="auth__mark">
             Study<em>Loop</em>
           </h1>

@@ -38,16 +38,17 @@ function resetCardStyles(el: HTMLElement) {
   el.style.borderColor = "";
 }
 
+// Token strings, so the swipe tint follows the theme palette.
 function cueHotColor(grade: GradeKey | null): string {
   switch (grade) {
     case "again":
-      return "#e8c5b6";
+      return "var(--accent)";
     case "good":
-      return "#b8d2b0";
+      return "var(--brand)";
     case "easy":
-      return "#b2cdb9";
+      return "var(--brand-2)";
     case "hard":
-      return "#e0cd8f";
+      return "color-mix(in srgb, var(--butter), var(--ink) 35%)";
     default:
       return "";
   }
@@ -84,9 +85,13 @@ function ReviewSession() {
   const practice = search.get("practice") === "1" || notebookParam === "all" || batchId !== null;
   const [session, setSession] = useState<SessionState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [peek, setPeek] = useState(false); // showing the question again after reveal
+  const draggedRef = useRef(false);
   const [summary, setSummary] = useState<UserSummary | null>(null);
   const sessionRef = useRef<SessionState | null>(null);
   const gradingRef = useRef(false);
+  const cardIndex = session?.index;
+  useEffect(() => setPeek(false), [cardIndex]);
   const cardRef = useRef<HTMLButtonElement | null>(null);
   const swipeRef = useRef<{
     pointerId: number | null;
@@ -326,6 +331,7 @@ function ReviewSession() {
     const onDown = (event: PointerEvent) => {
       if (swipe.committed) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
+      draggedRef.current = false;
       swipe.pointerId = event.pointerId;
       swipe.startX = event.clientX;
       swipe.startY = event.clientY;
@@ -342,6 +348,7 @@ function ReviewSession() {
       if (swipe.pointerId !== event.pointerId || swipe.committed) return;
       swipe.rawX = event.clientX - swipe.startX;
       swipe.rawY = event.clientY - swipe.startY;
+      if (Math.abs(swipe.rawX) + Math.abs(swipe.rawY) > 8) draggedRef.current = true;
       const horizontal = axisOf() === "x";
       const dragX = horizontal ? swipe.rawX : swipe.rawX * 0.2;
       const dragY = horizontal ? swipe.rawY * 0.2 : swipe.rawY;
@@ -493,12 +500,13 @@ function ReviewSession() {
   }
 
   const revealed = session.revealed;
+  const left = total - session.index;
   const prompt = (
     <>
       <p className="eyebrow">Prompt</p>
       <p className="flash__prompt">{entry.front}</p>
       <p className="flash__hint">
-        <Icon name="eye" size={14} /> Tap to reveal
+        <Icon name="eye" size={14} /> {revealed ? "Tap to see the answer" : "Tap to reveal"}
       </p>
     </>
   );
@@ -512,7 +520,7 @@ function ReviewSession() {
         </p>
       </div>
       <p className="flash__hint">
-        <Icon name="rotate" size={14} /> Swipe or tap a grade
+        <Icon name="rotate" size={14} /> Swipe or tap a grade · tap card for question
       </p>
     </>
   );
@@ -537,33 +545,43 @@ function ReviewSession() {
             </span>
           </div>
         ) : null}
-        <button
-          ref={cardRef}
-          className={`flash${revealed ? " flash--swipe" : ""}`}
-          type="button"
-          aria-label={revealed ? "Answer revealed" : "Reveal answer"}
-          onClick={() => !revealed && setSession((prev) => (prev ? { ...prev, revealed: true } : prev))}
-        >
-          {revealed ? answer : prompt}
-        </button>
+        <div className={`flash-stack${left > 2 ? " flash-stack--deep" : left > 1 ? " flash-stack--one" : ""}`}>
+          <button
+            key={session.index}
+            ref={cardRef}
+            className={`flash${revealed ? " flash--swipe" : ""}`}
+            type="button"
+            aria-label={!revealed ? "Reveal answer" : peek ? "Show answer" : "Show question again"}
+            onClick={() => {
+              if (!revealed) setSession((prev) => (prev ? { ...prev, revealed: true } : prev));
+              else if (!draggedRef.current) setPeek((v) => !v);
+            }}
+          >
+            {revealed && !peek ? answer : prompt}
+          </button>
+        </div>
       </div>
       {revealed ? (
         <>
           <div className="grades" aria-label="Grade this card">
             <button className="grade grade--again" type="button" onClick={() => grade("again")}>
               <span>Again</span>
+              <kbd className="grade__key" aria-hidden="true">1</kbd>
               <small>10 min</small>
             </button>
             <button className="grade grade--hard" type="button" onClick={() => grade("hard")}>
               <span>Hard</span>
+              <kbd className="grade__key" aria-hidden="true">2</kbd>
               <small>1 day</small>
             </button>
             <button className="grade grade--good" type="button" onClick={() => grade("good")}>
               <span>Good</span>
+              <kbd className="grade__key" aria-hidden="true">3</kbd>
               <small>3 days</small>
             </button>
             <button className="grade grade--easy" type="button" onClick={() => grade("easy")}>
               <span>Easy</span>
+              <kbd className="grade__key" aria-hidden="true">4</kbd>
               <small>7 days</small>
             </button>
           </div>
