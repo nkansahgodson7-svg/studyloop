@@ -371,7 +371,7 @@ export default function NotebookScreen() {
   const { toast } = useToast();
   const id = Number(params.id);
   // A bundle fetched at tap time (or on a recent visit) paints immediately.
-  const [bundle, setBundle] = useState<NotebookBundle | null>(() => (Number.isInteger(id) ? peekNotebook(id) : null));
+  const [bundle, setBundle] = useState<NotebookBundle | null>(() => (Number.isInteger(id) ? peekNotebook(id, { stale: true }) : null));
   const [status, setStatus] = useState<LoadStatus>(() => (bundle ? "ready" : "loading"));
   const requestedAddSource = useRef(search.get("addSource") === "1");
   const autoOpenedSource = useRef(false);
@@ -399,7 +399,7 @@ export default function NotebookScreen() {
       }
       // A silent refresh keeps what is already on screen; only a first load
       // swaps the page out for the skeleton.
-      if (!_silent && !peekNotebook(id)) setStatus("loading");
+      if (!_silent && !peekNotebook(id, { stale: true })) setStatus("loading");
       try {
         // Silent refreshes follow a mutation, so they must bypass the cache.
         const next = await loadNotebook(id, { force: _silent });

@@ -406,7 +406,9 @@ export async function me(db: Client, req: Request): Promise<NextResponse> {
   try {
     const user = await requireUser(db, req);
     // Feature flags the client needs to word things correctly.
-    return NextResponse.json({ ...user, slideImages: sourceFilesEnabled() });
+    const row = await db.execute({ sql: 'SELECT avatar FROM users WHERE id = ?', args: [user.id] });
+    const avatar = (row.rows[0]?.['avatar'] as string | null) ?? null;
+    return NextResponse.json({ ...user, avatar, slideImages: sourceFilesEnabled() });
   } catch (error) {
     return errorResponse(error);
   }

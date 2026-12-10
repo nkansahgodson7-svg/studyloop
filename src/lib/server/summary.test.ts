@@ -10,6 +10,8 @@ import { createSession, createUser } from './repo';
 import { createCard, gradeCard } from './cards';
 import { Rating } from './fsrs';
 import { dailyGoalPut, summaryGet, userSummary } from './summary';
+import { avatarPut } from './avatar';
+import { me } from './auth';
 import { streakFromDays } from './cards';
 
 function makeRequest(token: string | null): Request {
@@ -176,5 +178,21 @@ describe('streaks, goals and the week view', () => {
     expect((await put({ dailyGoal: 2 })).status).toBe(400);
     expect((await put({ dailyGoal: 12.5 })).status).toBe(400);
     expect((await put({ dailyGoal: '30' })).status).toBe(400);
+  });
+
+  it('saves a known avatar and returns it from /me', async () => {
+    const put = (avatar: unknown) =>
+      avatarPut(
+        db,
+        new Request('http://x/api/me/avatar', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', cookie: `sl_session=${token}` },
+          body: JSON.stringify({ avatar })
+        })
+      );
+    expect((await put('f3')).status).toBe(200);
+    expect((await put('nope')).status).toBe(400);
+    const res = await me(db, makeRequest(token));
+    expect((await res.json()).avatar).toBe('f3');
   });
 });

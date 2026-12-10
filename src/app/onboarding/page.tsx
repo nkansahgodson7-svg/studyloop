@@ -634,8 +634,8 @@ export default function OnboardingPage() {
                     <Icon name="alert" size={16} />
                     <span>
                       Chat and card generation stay off until you connect a key in{" "}
-                      <a className="onboard__inline-link" href="/settings">
-                        Settings
+                      <a className="onboard__inline-link" href="/profile">
+                        Profile
                       </a>
                       .
                     </span>

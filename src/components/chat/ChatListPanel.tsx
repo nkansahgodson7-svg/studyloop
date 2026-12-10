@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
-import { authRedirectFor } from "@/lib/client/api";
+import { authRedirectFor, lastSeen } from "@/lib/client/api";
 import { startOptimisticNav } from "@/lib/client/optimistic-nav";
 import { loadConversations, type ChatConversation } from "@/lib/client/chat";
 
@@ -31,12 +31,16 @@ export default function ChatListPanel({
   hasSources: boolean;
 }) {
   const router = useRouter();
-  const [conversations, setConversations] = useState<ChatConversation[] | null>(null);
+  const [conversations, setConversations] = useState<ChatConversation[] | null>(
+    () => (lastSeen.get(`chats:${notebookId}`) as ChatConversation[] | undefined) ?? null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setConversations(await loadConversations(notebookId));
+      const next = await loadConversations(notebookId);
+      lastSeen.set(`chats:${notebookId}`, next);
+      setConversations(next);
       setError(null);
     } catch (err) {
       const redirect = authRedirectFor(err);

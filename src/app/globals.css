@@ -7494,3 +7494,132 @@ picture {
 .g-pending__label { font-size: 0.8rem; color: var(--muted); }
 @keyframes g-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .g-pending__bar { animation: none; } }
+
+.profile-hero {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 8px 0 4px;
+  text-align: center;
+}
+
+.avatar-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 108px;
+  height: 108px;
+  margin-bottom: 6px;
+}
+
+.avatar-orb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--brand), var(--brand-soft), var(--accent), var(--brand));
+  animation: orb-spin 8s linear infinite;
+}
+
+.avatar-orb {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.avatar-orb__edit {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  border: 2px solid var(--surface);
+}
+
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.avatar-pick {
+  padding: 0;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border: 3px solid transparent;
+  border-radius: var(--r-lg);
+  background: none;
+  cursor: pointer;
+}
+
+.avatar-pick svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.avatar-pick.is-selected {
+  border-color: var(--brand);
+}
+
+.avatar--xl {
+  position: relative;
+  width: 94px;
+  height: 94px;
+  font-size: 32px;
+  border-width: 4px;
+  animation: orb-bob 4s ease-in-out infinite;
+}
+
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.profile-stats > div {
+  display: grid;
+  gap: 2px;
+  padding: 12px 8px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.profile-stats strong {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.profile-stats span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@keyframes orb-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes orb-bob {
+  50% { transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-orb::before,
+  .avatar--xl {
+    animation: none;
+  }
+}
+
+svg.avatar {
+  overflow: hidden;
+  background: none;
+}

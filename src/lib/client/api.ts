@@ -12,6 +12,9 @@ function takeEarly(url: string): Promise<Response> | undefined {
   return early;
 }
 
+/** Last list each tab loaded, so reopening a tab paints it at once while it refreshes. Cleared on login/logout. */
+export const lastSeen = new Map<string, unknown>();
+
 export async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const early = init ? undefined : takeEarly(url);
   const res = await (early ?? fetch(url, {

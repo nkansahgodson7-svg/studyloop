@@ -15,7 +15,7 @@ export function routeDepth(pathname: string): number {
     return /\/quiz\//.test(path) ? 3 : 2;
   }
   if (path.startsWith("/review/session")) return 3;
-  if (path === "/" || path === "/review" || path === "/library" || path === "/settings") return 1;
+  if (path === "/" || path === "/review" || path === "/library" || path === "/profile") return 1;
   if (path === "/notebooks") return 1;
   return 1;
 }
@@ -55,7 +55,7 @@ const TITLES: Array<[RegExp, string]> = [
   [/\/review$/, "Review"],
   [/\/library$/, "Library"],
   [/\/notebooks$/, "Library"],
-  [/\/settings$/, "Settings"],
+  [/\/profile$/, "Profile"],
   [/^\/$/, "Today"]
 ];
 
@@ -67,7 +67,7 @@ export function titleFor(pathname: string): string {
   return "StudyLoop";
 }
 
-const TAB_ROOTS = ["/", "/review", "/library", "/settings"];
+const TAB_ROOTS = ["/", "/review", "/library", "/profile"];
 
 export function tabVisibleFor(pathname: string): boolean {
   return TAB_ROOTS.includes(rootPath(pathname));
