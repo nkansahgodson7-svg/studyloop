@@ -27,9 +27,9 @@ exit criterion.
 
 ### Phase 1: Foundation
 
-- [ ] Task 1: Project scaffold — Next.js + strict TS + Vitest + oxlint + gate script
+- [x] Task 1: Project scaffold — Next.js + strict TS + Vitest + oxlint + gate script
   + libSQL client wrapper (env-driven Turso/local-file) + schema DDL function
-- [ ] Task 2: Users + sessions data layer — scrypt hash/verify, session token
+- [x] Task 2: Users + sessions data layer — scrypt hash/verify, session token
   create/lookup/expiry, `getCurrentUser` helper, AES-GCM key envelope for BYO keys
 
 ### Checkpoint: Foundation
@@ -98,7 +98,7 @@ exit criterion.
   GENERATION_INVALID; default model openai/gpt-oss-20b. `reviews` got
   `fsrs_meta TEXT` (exact TS-FSRS state round-trip) + `review_log` streak
   ledger; `applySchema` is explicit (tests/seed call it; getDb() does not).
-- [ ] Task 13: Review UI — Today due queue, 4-button grading, streak counter,
+- [x] Task 13: Review UI — Today due queue, 4-button grading, streak counter,
   card editor
 
 ### Checkpoint: Review loop
@@ -132,7 +132,7 @@ obsolete 120b model pin (the llama deployments are gone; model is
 
 ### Phase 7: Ship
 
-- [ ] Task 16: Prod wiring — Turso schema push script, Vercel env docs, security
+- [x] Task 16: Prod wiring — Turso schema push script, Vercel env docs, security
   header/CSP cleanup, final gate + deploy walkthrough
 
 ### Checkpoint: Complete
@@ -180,33 +180,33 @@ yet, the backend is built up to meet it ("prototype spec wins"). Confirmed inten
 
 #### Vertical slices
 
-- [ ] P8-1: Design foundation — `globals.css` ← full mockup CSS; layout shell +
+- [x] P8-1: Design foundation — `globals.css` ← full mockup CSS; layout shell +
   metadata + favicon; Icon set component
-- [ ] P8-2: Transition & chrome system — ScreenSection entry classes,
+- [x] P8-2: Transition & chrome system — ScreenSection entry classes,
   snapshot-overlay exits, TabBar, Toast provider, Sheet provider (scrim, focus
   trap, ESC, restore focus)
-- [ ] P8-3: Auth surfaces — login screen port (demo account button → real login,
+- [x] P8-3: Auth surfaces — login screen port (demo account button → real login,
   hint copy), guard redirect, auth-aware redirect targets
-- [ ] P8-4: Home "Today" — greeting, dark hero w/ mastery Ring + streak, rows,
+- [x] P8-4: Home "Today" — greeting, dark hero w/ mastery Ring + streak, rows,
   due badges, new-notebook sheet, loading/empty states
-- [ ] P8-5: Library — rows, new notebook, honest empty state
-- [ ] P8-6: Review hub — dark due-total card, per-notebook due rows, practice
+- [x] P8-5: Library — rows, new notebook, honest empty state
+- [x] P8-6: Review hub — dark due-total card, per-notebook due rows, practice
   entry, scheduled footnote
-- [ ] P8-7: Notebook detail scaffold + Overview — topbar/back/menu sheet,
+- [x] P8-7: Notebook detail scaffold + Overview — topbar/back/menu sheet,
   nb-hero, segmented tabs + tabpanel enter animation, summary card, source rows
   (kind tone + meta), ai-note
-- [ ] P8-8: Add-source sheet — kind picker, PDF/text/YouTube fields, client PDF
+- [x] P8-8: Add-source sheet — kind picker, PDF/text/YouTube fields, client PDF
   extraction, processing states, error rows → POST endpoints
-- [ ] P8-9: Cards tab — AI generate button, source-select sheet, generating
+- [x] P8-9: Cards tab — AI generate button, source-select sheet, generating
   skeleton, Study/Generated groups, due badges, sticky review CTA
-- [ ] P8-10: Chat tab — mockup DOM on real SSE (messages, typing dots, suggested
+- [x] P8-10: Chat tab — mockup DOM on real SSE (messages, typing dots, suggested
   prompts, composer sticky bar, citation chips, scroll-to-bottom)
-- [ ] P8-11: Review session — fixed screen (progress header, flash reveal,
+- [x] P8-11: Review session — fixed screen (progress header, flash reveal,
   swipe physics, grade grid, keyboard), practice/empty/summary screens, real
   grade POSTs + "next review in" toasts
-- [ ] P8-12: Settings — profile, AI key row + key sheet (PUT/DELETE me/key),
+- [x] P8-12: Settings — profile, AI key row + key sheet (PUT/DELETE me/key),
   reset demo w/ confirm sheet, sign out
-- [ ] P8-13: Backend parity bits — `GET /api/me/summary` (streak, due counts,
+- [x] P8-13: Backend parity bits — `GET /api/me/summary` (streak, due counts,
   mastery, reviewed-today); `cardsDue ?all=1` practice mode; source meta
   (chunks) surfaced in list; `POST /api/me/reset-demo` (wipe + faithful demo
   reseed incl. review states); demo account bootstrap

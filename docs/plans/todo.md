@@ -4,12 +4,12 @@ Spec: `docs/spec.md` · Plan: `docs/plans/plan.md`
 
 ## Phase 1: Foundation
 
-- [ ] Task 1: Scaffold — Next.js + strict TS + Vitest + oxlint + gate script + libSQL client (env-driven Turso/local-file) + schema DDL
+- [x] Task 1: Scaffold — Next.js + strict TS + Vitest + oxlint + gate script + libSQL client (env-driven Turso/local-file) + schema DDL
   - Acceptance: gate (`npm test && npm run typecheck && npm run lint && npm run build`) passes; `/api/health` returns `{ ok: true }`; opening DB creates schema
   - Verify: gate; repo test opens a temp local file DB and runs schema DDL + a no-op query
   - Files: package.json, tsconfig.json, vitest.config.ts, .gitignore, src/lib/db.ts, src/app/api/health/route.ts
   - Deps: None
-- [ ] Task 2: Users/sessions data layer — scrypt, session tokens, `getCurrentUser`, AES-GCM key envelope
+- [x] Task 2: Users/sessions data layer — scrypt, session tokens, `getCurrentUser`, AES-GCM key envelope
   - Acceptance: hash/verify roundtrip; expired session invalid; key encrypt/decrypt roundtrip
   - Verify: colocated unit tests; gate
   - Files: src/lib/server/repo.ts, src/lib/server/auth/*.ts + tests
@@ -32,13 +32,13 @@ Spec: `docs/spec.md` · Plan: `docs/plans/plan.md`
 
 ## Phase 3: Notebooks + Sources
 
-- [ ] Task 6: Notebooks CRUD + list/switch UI
+- [x] Task 6: Notebooks CRUD + list/switch UI
   - Acceptance: notebooks invisible to other users' sessions (tested)
   - Files: src/lib/server/repo.ts, src/app/(admin)... no — src/app/notebooks/*, src/app/api/notebooks/*
-- [ ] Task 7: Ingest core — chunker + FTS index + text source
+- [x] Task 7: Ingest core — chunker + FTS index + text source
   - Acceptance: chunk overlap sane; FTS top-k returns expected chunk for keyword (fixture test)
   - Files: src/lib/server/ingest/*.ts + tests
-- [ ] Task 8: PDF source (client pdfjs → text)
+- [x] Task 8: PDF source (client pdfjs → text)
   - Acceptance: ≤100-page PDF produces text source ≤ 30s
 - [x] Task 9: YouTube source — done 2026-10-24, live path fixed 2026-11-15. The watch page's caption URLs now carry `exp=xpe` and return an empty 200, while `/youtubei/v1/get_transcript` is PoToken-gated (400 "Precondition check failed"). Ingestion now requests caption tracks from InnerTube's `/youtubei/v1/player` as the iOS/Android client and fetches the resulting plain timedtext URLs. Unit tests cover video-id parsing, the player request, json3/srv3/VTT parsers, and 400/502/404 paths; live smoke fetched real transcripts for multiple public videos.
   - Hardened 2026-11-16: bot-check replies (`LOGIN_REQUIRED`) fall through to the
@@ -56,7 +56,7 @@ Spec: `docs/spec.md` · Plan: `docs/plans/plan.md`
 
 - [x] Task 12: FSRS wrapper + cards/reviews repo + card generation (≤10/call) + manual CRUD — done 2026-10-24 (commit 05ffe98). Fixture tests for due dates/lapses/streak; generation is one batched completion w/ malformed-retry (deviation, see plan.md); routes under /api/notebooks/[id]/cards* + /api/cards/[id]*.
   - Acceptance: fixture tests for due dates; generation produces editable cards
-- [ ] Task 13: Review UI — Today queue, 4-button grading, streak, card editor
+- [x] Task 13: Review UI — Today queue, 4-button grading, streak, card editor
   - Acceptance: grading schedules next due; queue exact per user; streak increments
 
 ## Phase 6: Quiz
@@ -77,7 +77,7 @@ Spec: `docs/plans/quiz-spec.md` (confirmed 2026-11-16)- [x] Task 14: Quiz data l
 
 ## Phase 7: Ship
 
-- [ ] Task 16: Turso push script + Vercel env docs + CSP/security polish + final gate + deploy walkthrough
+- [x] Task 16: Turso push script + Vercel env docs + CSP/security polish + final gate + deploy walkthrough
   - Acceptance: spec success criteria #1–#11 check off; `git push` deploys; admin + friend accounts work on live URL
 
 ## Phase 8: Pixel-perfect UI (frontend/ mockup → real app)
