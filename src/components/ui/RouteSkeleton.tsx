@@ -112,7 +112,7 @@ function ReviewGhost() {
 
 function SettingsGhost() {
   return (
-    <TabPage title="Settings">
+    <TabPage title="Profile">
       <div className="profile">
         <Skeleton height={40} width={40} radius="var(--r-pill)" />
         <div className="grow stack--6">
@@ -178,7 +178,7 @@ export function RouteSkeleton({ path }: { path: string }) {
   if (pathname === "/") return <HomeGhost />;
   if (pathname === "/review") return <ReviewGhost />;
   if (pathname === "/library" || pathname === "/notebooks") return <LibraryGhost />;
-  if (pathname === "/settings") return <SettingsGhost />;
+  if (pathname === "/profile") return <SettingsGhost />;
   if (pathname.startsWith("/review/session")) return <ReviewSessionGhost />;
   if (pathname.startsWith("/notebooks/")) {
     if (/\/chat\/(?:\d+|new)$/.test(pathname)) return <ChatGhost />;

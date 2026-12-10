@@ -1,4 +1,5 @@
-import { getJson, type NotebookView } from "./api";
+import { getJson, lastSeen, type NotebookView } from "./api";
+import { clearNotebooks } from "./notebook-data";
 import type { UserSummary } from "./summary";
 
 export interface SessionUser {
@@ -6,6 +7,8 @@ export interface SessionUser {
   email: string;
   role: "admin" | "user";
   hasPersonalKey: boolean;
+  /** Chosen cartoon avatar id; null until they pick one. */
+  avatar?: string | null;
   /** Whether original .pptx decks are stored for rendered slide previews. */
   slideImages?: boolean;
 }
@@ -79,4 +82,6 @@ export function clearSessionCaches(): void {
   meCache.clear();
   summaryCache.clear();
   notebookViewsCache.clear();
+  clearNotebooks();
+  lastSeen.clear();
 }

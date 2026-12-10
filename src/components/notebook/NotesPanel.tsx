@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
-import { authRedirectFor } from "@/lib/client/api";
+import { authRedirectFor, lastSeen } from "@/lib/client/api";
 import { startOptimisticNav } from "@/lib/client/optimistic-nav";
 import {
   ARTIFACT_KIND_ICONS,
@@ -20,12 +20,16 @@ function dateLabel(iso: string): string {
 /** Study guides, notes, sheets and tables the tutor wrote in this notebook's chats. */
 export default function NotesPanel({ notebookId }: { notebookId: number }) {
   const router = useRouter();
-  const [items, setItems] = useState<ArtifactSummary[] | null>(null);
+  const [items, setItems] = useState<ArtifactSummary[] | null>(
+    () => (lastSeen.get(`notes:${notebookId}`) as ArtifactSummary[] | undefined) ?? null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setItems(await loadArtifacts(notebookId));
+      const next = await loadArtifacts(notebookId);
+      lastSeen.set(`notes:${notebookId}`, next);
+      setItems(next);
       setError(null);
     } catch (err) {
       const redirect = authRedirectFor(err);

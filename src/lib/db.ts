@@ -540,6 +540,11 @@ export async function applySchema(db: Client): Promise<void> {
     // column already exists
   }
   try {
+    await db.execute('ALTER TABLE users ADD COLUMN avatar TEXT');
+  } catch {
+    // column already exists
+  }
+  try {
     await db.execute('ALTER TABLE users ADD COLUMN password_expires_at TEXT');
   } catch {
     // column already exists

@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { Ring } from "@/components/ui/Ring";
-import { Icon, TONES, initialsOf, greeting, todayLabel, plural } from "@/components/ui/icons";
+import { Icon, TONES, greeting, todayLabel, plural } from "@/components/ui/icons";
 import { GreetingSkeleton, HeroSkeleton, RowSkeletonList } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { useNotebookList } from "@/lib/client/useNotebooks";
+import { Avatar } from "@/components/ui/Avatar";
+import { useAvatar } from "@/lib/client/avatar";
 import { meCache, summaryCache } from "@/lib/client/cache";
 import { authRedirectFor } from "@/lib/client/api";
 import { optimisticLinkClick } from "@/lib/client/optimistic-nav";
@@ -32,6 +34,7 @@ export default function HomePage() {
   const { views, openCreateSheet, creating } = useNotebookList();
   const [summary, setSummary] = useState(() => summaryCache.get());
   const [me, setMe] = useState(() => meCache.get());
+  const avatar = useAvatar();
 
   useEffect(() => {
     let active = true;
@@ -78,12 +81,10 @@ export default function HomePage() {
             </h1>
           </div>
           <div className="greet__actions">
-            <Link className="icon-btn icon-btn--outline" href="/settings" aria-label="Settings">
+            <Link className="icon-btn icon-btn--outline" href="/profile" aria-label="Profile">
               <Icon name="sliders" />
             </Link>
-            <span className="avatar" aria-hidden="true">
-              {initialsOf(name)}
-            </span>
+            <Avatar className="avatar" spec={avatar} />
           </div>
         </header>
       )}

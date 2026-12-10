@@ -9,6 +9,7 @@ import { Icon, plural } from "@/components/ui/icons";
 import { RowSkeletonList } from "@/components/ui/Skeleton";
 import type { NotebookSource } from "@/lib/client/notebook-data";
 import { listQuizzes } from "@/lib/client/quiz";
+import { lastSeen } from "@/lib/client/api";
 import { optimisticLinkClick, startOptimisticNav } from "@/lib/client/optimistic-nav";
 import { scorePercent, type QuizExamSummary } from "@/lib/quiz";
 import GenerateExamSheetContent from "@/components/quiz/GenerateExamSheet";
@@ -31,12 +32,15 @@ export default function ExamListPanel({
   const router = useRouter();
   const sheet = useSheet();
   const { toast } = useToast();
-  const [exams, setExams] = useState<QuizExamSummary[] | null>(null);
+  const [exams, setExams] = useState<QuizExamSummary[] | null>(
+    () => (lastSeen.get(`quizzes:${notebookId}`) as QuizExamSummary[] | undefined) ?? null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const data = await listQuizzes(notebookId);
+      lastSeen.set(`quizzes:${notebookId}`, data.quizzes);
       setExams(data.quizzes);
       setError(null);
     } catch (err) {

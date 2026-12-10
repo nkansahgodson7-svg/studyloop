@@ -61,9 +61,13 @@ function normalize(bundle: NotebookBundle): NotebookBundle {
 }
 
 /** The cached bundle if it is still fresh, so a screen can paint it without waiting. */
-export function peekNotebook(id: number): NotebookBundle | null {
+export function peekNotebook(id: number, { stale = false }: { stale?: boolean } = {}): NotebookBundle | null {
   const entry = bundleCache.get(id);
-  return entry && Date.now() - entry.at < BUNDLE_TTL_MS ? entry.value : null;
+  return entry && (stale || Date.now() - entry.at < BUNDLE_TTL_MS) ? entry.value : null;
+}
+
+export function clearNotebooks(): void {
+  bundleCache.clear();
 }
 
 /**
