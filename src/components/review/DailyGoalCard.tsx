@@ -105,7 +105,7 @@ export function DailyGoalCard() {
 
 /** Picker for the daily review goal. Also opened from Settings. */
 export function DailyGoalSheet({ current }: { current: number }) {
-  const { close } = useSheet();
+  const { close, back } = useSheet();
   const { toast } = useToast();
   const [saving, setSaving] = useState<number | null>(null);
 
@@ -155,7 +155,7 @@ export function DailyGoalSheet({ current }: { current: number }) {
         </div>
       }
       foot={
-        <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={close}>
+        <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={back}>
           Cancel
         </button>
       }

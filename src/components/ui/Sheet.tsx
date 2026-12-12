@@ -9,18 +9,23 @@ import {
   useState,
   type ReactNode
 } from "react";
+import { usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
 
 interface SheetApi {
   open: (node: ReactNode) => void;
   close: () => void;
+  /** Pops one level of the stack; closes the sheet when already at the root. */
+  back: () => void;
+  /** 1 at the root sheet, 2+ for a sheet opened from another sheet. */
+  depth: number;
 }
 
 interface SheetEntry {
   node: ReactNode;
-  /** Forces a remount when one sheet replaces another, so entry animations replay. */
+  /** Forces a remount when the entry changes, so entry animations replay. */
   id: number;
-  swapped: boolean;
+  anim: "none" | "push" | "pop";
 }
 
 interface DragState {
@@ -40,15 +45,22 @@ interface DragState {
   scrim: HTMLElement | null;
 }
 
-const SheetContext = createContext<SheetApi>({ open: () => undefined, close: () => undefined });
+const SheetContext = createContext<SheetApi>({
+  open: () => undefined,
+  close: () => undefined,
+  back: () => undefined,
+  depth: 1
+});
 
 export function useSheet(): SheetApi {
   return useContext(SheetContext);
 }
 
 export function SheetProvider({ children }: { children: ReactNode }) {
-  const [entry, setEntry] = useState<SheetEntry | null>(null);
+  const [stack, setStack] = useState<SheetEntry[]>([]);
   const [isOpen, setIsOpenState] = useState(false);
+  const pathname = usePathname();
+  const lastPath = useRef(pathname);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,6 +71,13 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const cancelDragRef = useRef<(() => void) | null>(null);
   const springRef = useRef<Animation | null>(null);
+  const stackRef = useRef<SheetEntry[]>([]);
+
+  /** Keeps the render state and the ref used by event handlers in lockstep. */
+  const commitStack = useCallback((update: (current: SheetEntry[]) => SheetEntry[]) => {
+    stackRef.current = update(stackRef.current);
+    setStack(stackRef.current);
+  }, []);
 
   const focusPanel = useCallback(() => {
     const panel = rootRef.current?.querySelector<HTMLElement>(".sheet-panel");
@@ -90,12 +109,12 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     cancelDragRef.current?.();
     const id = ++entryId.current;
     if (isOpenRef.current) {
-      // Same sheet stays mounted; a new id remounts it and plays the push-in.
-      setEntry({ node: next, id, swapped: true });
+      // Push onto the stack; a new id remounts the panel and plays the push-in.
+      commitStack((current) => [...current, { node: next, id, anim: "push" }]);
       return;
     }
     lastFocused.current = document.activeElement as HTMLElement | null;
-    setEntry({ node: next, id, swapped: false });
+    commitStack(() => [{ node: next, id, anim: "none" }]);
     // Mount closed first, then open on the next frame so the slide-up transition runs.
     const frame = ++openFrame.current;
     requestAnimationFrame(() => {
@@ -104,7 +123,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       isOpenRef.current = true;
       setIsOpenState(true);
     });
-  }, []);
+  }, [commitStack]);
 
   const close = useCallback(() => {
     openFrame.current += 1;
@@ -122,12 +141,40 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     if (focused && typeof focused.focus === "function") focused.focus({ preventScroll: true });
     lastFocused.current = null;
     closeTimer.current = setTimeout(() => {
-      setEntry(null);
+      commitStack(() => []);
       closeTimer.current = null;
     }, 320);
-  }, []);
+  }, [commitStack]);
 
-  // Focus the first meaningful control once the (possibly swapped) panel commits.
+  const back = useCallback(() => {
+    if (!isOpenRef.current) return;
+    const current = stackRef.current;
+    if (current.length <= 1) {
+      close();
+      return;
+    }
+    cancelDragRef.current?.();
+    springRef.current?.cancel();
+    springRef.current = null;
+    const parent = current[current.length - 2];
+    if (!parent) {
+      close();
+      return;
+    }
+    const id = ++entryId.current;
+    // Remount the parent with a new id so it slides back in from the left.
+    commitStack(() => [...current.slice(0, -2), { ...parent, id, anim: "pop" }]);
+  }, [close, commitStack]);
+
+  // Sheets belong to the screen that opened them: a route change closes the stack.
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    if (isOpenRef.current) close();
+  }, [pathname, close]);
+
+  // Focus the first meaningful control once the newly active panel commits.
+  const entry = stack[stack.length - 1] ?? null;
   const activeId = entry?.id ?? -1;
   useEffect(() => {
     if (!isOpen || activeId < 0) return;
@@ -368,7 +415,11 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       if (scrim) scrim.style.willChange = "opacity";
       // Cancel a still-running swap animation for good; re-enabling it after the
       // drag would replay the push-in.
-      setEntry((current) => (current && current.swapped ? { ...current, swapped: false } : current));
+      commitStack((current) =>
+        current.map((sheet, index) =>
+          index === current.length - 1 ? { ...sheet, anim: "none" } : sheet
+        )
+      );
       event.preventDefault();
       window.addEventListener("pointermove", onMove, { passive: false });
       window.addEventListener("pointerup", onRelease);
@@ -394,26 +445,26 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       springRef.current?.cancel();
       springRef.current = null;
     };
-  }, [close]);
+  }, [close, commitStack]);
 
   return (
-    <SheetContext.Provider value={{ open, close }}>
+    <SheetContext.Provider value={{ open, close, back, depth: stack.length }}>
       <div ref={rootRef} className={`sheet-root ${isOpen ? "is-open" : ""}`}>
         {entry !== null ? (
           <>
             <div className="sheet-scrim" onClick={close} />
             <div
-              className={`sheet-view ${entry.swapped ? "is-swapped" : ""}`}
+              className={`sheet-view${entry.anim === "push" ? " is-swapped" : ""}${
+                entry.anim === "pop" ? " is-pop" : ""
+              }`}
               key={entry.id}
               onAnimationEnd={(event) => {
-                if (event.animationName !== "sheetSwapIn") return;
+                if (event.animationName !== "sheetSwapIn" && event.animationName !== "sheetPopIn") return;
                 const panel = event.target;
                 if (!(panel instanceof HTMLElement) || !panel.classList.contains("sheet-panel")) return;
                 const id = entry.id;
-                setEntry((current) =>
-                  current && current.id === id && current.swapped
-                    ? { ...current, swapped: false }
-                    : current
+                commitStack((current) =>
+                  current.map((sheet) => (sheet.id === id ? { ...sheet, anim: "none" } : sheet))
                 );
               }}
             >
@@ -444,12 +495,18 @@ export function SheetFrame({
   onSubmit?: (data: FormData) => void;
   className?: string;
 }) {
-  const { close } = useSheet();
+  const { close, back, depth } = useSheet();
+  const nested = depth > 1;
   return (
     <div className={`sheet-panel ${className}`} role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
       <div className="sheet__grab" aria-hidden="true" />
       <div className="sheet__head">
-        <div>
+        {nested ? (
+          <button className="icon-btn" type="button" onClick={back} aria-label="Back">
+            <Icon name="back" />
+          </button>
+        ) : null}
+        <div className="grow">
           <h2 className="sheet__title" id="sheetTitle">
             {title}
           </h2>

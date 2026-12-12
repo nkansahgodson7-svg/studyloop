@@ -7,6 +7,7 @@ import { ScreenSection } from "@/components/ui/ScreenSection";
 import { Ring } from "@/components/ui/Ring";
 import { Icon, clamp, plural } from "@/components/ui/icons";
 import { authRedirectFor, getJson, type Notebook } from "@/lib/client/api";
+import { fetchWithRetry, requestErrorMessage } from "@/lib/client/fetch-retry";
 import type { UserSummary } from "@/lib/client/summary";
 import { notebookViewsCache, summaryCache } from "@/lib/client/cache";
 import { loadNotebook } from "@/lib/client/notebook-data";
@@ -20,6 +21,12 @@ interface QueueEntry {
   front: string;
   back: string;
   sourceTitle: string | null;
+}
+
+interface PendingGrade {
+  cardId: number;
+  rating: number;
+  message: string;
 }
 
 interface SessionState {
@@ -89,8 +96,13 @@ function ReviewSession() {
   const [peek, setPeek] = useState(false); // showing the question again after reveal
   const draggedRef = useRef(false);
   const [summary, setSummary] = useState<UserSummary | null>(null);
+  const [failedGrades, setFailedGrades] = useState<PendingGrade[]>([]);
+  const [retryingGrades, setRetryingGrades] = useState(false);
   const sessionRef = useRef<SessionState | null>(null);
   const gradingRef = useRef(false);
+  const gradeQueueRef = useRef<Map<number, PendingGrade>>(new Map());
+  const gradeInFlightRef = useRef<Set<number>>(new Set());
+  const retryingGradesRef = useRef(false);
   const cardIndex = session?.index;
   useEffect(() => setPeek(false), [cardIndex]);
   const cardRef = useRef<HTMLButtonElement | null>(null);
@@ -171,6 +183,60 @@ function ReviewSession() {
     })();
   }, [batchId, notebookParam, practice, router]);
 
+  function publishFailedGrades() {
+    setFailedGrades(Array.from(gradeQueueRef.current.values()));
+  }
+
+  // The request stays optimistic, but a grade that exhausts its retries is
+  // parked in this queue so the banner can replay it without grading twice.
+  async function sendGrade(pending: PendingGrade): Promise<boolean> {
+    if (gradeInFlightRef.current.has(pending.cardId)) return false;
+    gradeInFlightRef.current.add(pending.cardId);
+    try {
+      await fetchWithRetry(
+        `/api/cards/${pending.cardId}/grade`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ rating: pending.rating })
+        },
+        { attempts: 3, timeoutMs: 15_000 }
+      );
+      gradeQueueRef.current.delete(pending.cardId);
+      publishFailedGrades();
+      return true;
+    } catch (error) {
+      gradeQueueRef.current.set(pending.cardId, {
+        ...pending,
+        message: requestErrorMessage(error, "Couldn't save this grade.")
+      });
+      publishFailedGrades();
+      return false;
+    } finally {
+      gradeInFlightRef.current.delete(pending.cardId);
+    }
+  }
+
+  async function retryFailedGrades() {
+    if (retryingGradesRef.current || gradeQueueRef.current.size === 0) return;
+    retryingGradesRef.current = true;
+    setRetryingGrades(true);
+    try {
+      await Promise.all(
+        Array.from(gradeQueueRef.current.values()).map((pending) => sendGrade(pending))
+      );
+    } finally {
+      retryingGradesRef.current = false;
+      setRetryingGrades(false);
+    }
+  }
+
+  function dismissFailedGrades() {
+    if (retryingGradesRef.current) return;
+    gradeQueueRef.current.clear();
+    setFailedGrades([]);
+  }
+
   function grade(next: GradeKey) {
     const prev = sessionRef.current;
     if (!prev || prev.finished || !prev.revealed) return;
@@ -181,11 +247,7 @@ function ReviewSession() {
     }, 300);
     const entry = prev.queue[prev.index];
     if (entry) {
-      void fetch(`/api/cards/${entry.cardId}/grade`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ rating: RATING[next] })
-      }).catch(() => undefined);
+      void sendGrade({ cardId: entry.cardId, rating: RATING[next], message: "" });
     }
     const index = prev.index + 1;
     const grades = { ...prev.grades, [next]: prev.grades[next] + 1 };
@@ -564,6 +626,38 @@ function ReviewSession() {
       </div>
       {revealed ? (
         <>
+          {failedGrades.length > 0 ? (
+            <div className="flash-banner" role="alert" aria-live="assertive">
+              <div className="flash-banner__text">
+                <Icon name="alert" size={16} />
+                <span>
+                  {failedGrades.length === 1
+                    ? `1 grade not saved: ${failedGrades[0]!.message}`
+                    : `${failedGrades.length} grades not saved — your schedule may drift.`}
+                </span>
+              </div>
+              <div className="flash-banner__actions">
+                <button
+                  className="btn btn--secondary btn--sm"
+                  type="button"
+                  disabled={retryingGrades}
+                  aria-busy={retryingGrades}
+                  onClick={() => void retryFailedGrades()}
+                >
+                  {retryingGrades ? (
+                    <>
+                      <span className="spinner" style={{ width: 14, height: 14 }} /> Retrying…
+                    </>
+                  ) : (
+                    "Retry"
+                  )}
+                </button>
+                <button className="btn btn--ghost btn--sm" type="button" onClick={() => void dismissFailedGrades()}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ) : null}
           <div className="grades" aria-label="Grade this card">
             <button className="grade grade--again" type="button" onClick={() => grade("again")}>
               <span>Again</span>

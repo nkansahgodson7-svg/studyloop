@@ -2810,12 +2810,32 @@ picture {
   }
 }
 
+@keyframes sheetPopIn {
+  0% {
+    opacity: 0.4;
+    transform: translate3d(-22px, 0, 0) scale(0.99);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(3px, 0, 0) scale(1.002);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .sheet-view.is-swapped .sheet-panel {
   animation: sheetSwapIn 0.52s var(--ease-out);
 }
 
+.sheet-view.is-pop .sheet-panel {
+  animation: sheetPopIn 0.4s var(--ease-out);
+}
+
 /* Closing (or grabbing) must win over a still-running swap animation. */
 .sheet-root:not(.is-open) .sheet-view.is-swapped .sheet-panel,
+.sheet-root:not(.is-open) .sheet-view.is-pop .sheet-panel,
 .sheet-root.is-dragging .sheet-panel {
   animation: none;
 }
@@ -7062,7 +7082,8 @@ picture {
     transition: none;
   }
 
-  .sheet-view.is-swapped .sheet-panel {
+  .sheet-view.is-swapped .sheet-panel,
+  .sheet-view.is-pop .sheet-panel {
     animation: none;
   }
 }

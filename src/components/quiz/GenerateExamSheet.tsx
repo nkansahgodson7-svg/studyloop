@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SheetFrame, useSheet } from "@/components/ui/Sheet";
 import { GenerationProgress } from "@/components/ui/GenerationProgress";
 import { Icon } from "@/components/ui/icons";
@@ -32,7 +32,7 @@ export default function GenerateExamSheetContent({
   sources: NotebookSource[];
   onCreated: (examId: number) => void;
 }) {
-  const { close } = useSheet();
+  const { back } = useSheet();
   const [selected, setSelected] = useState<Set<number>>(() => new Set(sources.map((source) => source.id)));
   const [chapters, setChapters] = useState<Record<number, DetectedChapter[]>>({});
   const [chapterChoice, setChapterChoice] = useState<Record<number, string>>({});
@@ -47,6 +47,16 @@ export default function GenerateExamSheetContent({
   const [written, setWritten] = useState(0);
   const [progressTotal, setProgressTotal] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+
+  // generateQuiz has no abort hook: guard late callbacks so a dismissed sheet
+  // cannot navigate the user into a quiz they stopped waiting for.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   // The clock only exists so a 40-second wait does not look frozen; the bar and
   // counts below come from real server events.
@@ -141,13 +151,15 @@ export default function GenerateExamSheetContent({
           setProgressTotal(progress.total);
         }
       );
+      if (!alive.current) return;
       onCreated(created.exam.id);
     } catch (err) {
+      if (!alive.current) return;
       const status = (err as { status?: number }).status;
       setError(status ? (err as Error).message : "Network error — try again.");
       setPhase(null);
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -339,11 +351,10 @@ export default function GenerateExamSheetContent({
           </button>
           {busy ? (
             <p className="tiny muted center">Keep this sheet open — the quiz opens when it is ready.</p>
-          ) : (
-            <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={close}>
-              Cancel
-            </button>
-          )}
+          ) : null}
+          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={back}>
+            Cancel
+          </button>
         </>
       }
     />

@@ -18,27 +18,71 @@ export function ConfirmSheet({
   body: string;
   label: string;
   danger?: boolean;
-  onConfirm: () => void;
+  /**
+   * Resolve to `true` to close on success, or to an error string to show it
+   * inline and keep the sheet open. Resolve to nothing when the caller manages
+   * the stack itself (e.g. swaps in a result sheet).
+   */
+  onConfirm: () => void | boolean | string | Promise<void | boolean | string>;
 }) {
-  const { close } = useSheet();
+  const { close, back } = useSheet();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await onConfirm();
+      if (result === false) {
+        setError("Couldn’t complete that. Try again.");
+        return;
+      }
+      if (typeof result === "string" && result.length > 0) {
+        setError(result);
+        return;
+      }
+      if (result === true) close();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Couldn’t complete that. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <SheetFrame
       title={title}
       sub={sub}
-      body={<p className="small text-pretty admin-sheet-text">{body}</p>}
+      body={
+        <>
+          <p className="small text-pretty admin-sheet-text">{body}</p>
+          {error ? (
+            <p className="form-error" role="alert" style={{ marginTop: 10 }}>
+              {error}
+            </p>
+          ) : null}
+        </>
+      }
       foot={
         <>
           <button
             className={`btn btn--block ${danger ? "btn--danger" : "btn--primary"}`}
             type="button"
-            onClick={() => {
-              onConfirm();
-              close();
-            }}
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => void confirm()}
           >
-            {label}
+            {busy ? (
+              <>
+                <span className="spinner" /> Working…
+              </>
+            ) : (
+              label
+            )}
           </button>
-          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={close}>
+          <button className="btn btn--ghost btn--sm btn--block" type="button" disabled={busy} onClick={back}>
             Cancel
           </button>
         </>
