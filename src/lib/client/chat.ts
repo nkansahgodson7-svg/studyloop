@@ -49,12 +49,61 @@ export interface ChatDetail {
   hasMore: boolean;
 }
 
-export function loadConversations(notebookId: number): Promise<ChatConversation[]> {
-  return getJson<ChatConversation[]>(`/api/notebooks/${notebookId}/chats`);
+/**
+ * The notebook screen lists chats and the chat drawer lists the same rows a
+ * moment later. Keeping the last response per notebook means the drawer paints
+ * instead of showing a spinner, and opening it costs no request when the list
+ * is still warm. Mutations clear it so a new/renamed/deleted chat never sticks.
+ */
+const CONVERSATIONS_TTL_MS = 30_000;
+const conversationsCache = new Map<number, { list: ChatConversation[]; at: number }>();
+const conversationsInflight = new Map<number, Promise<ChatConversation[]>>();
+
+export function cachedConversations(notebookId: number): ChatConversation[] | null {
+  const entry = conversationsCache.get(notebookId);
+  return entry && Date.now() - entry.at < CONVERSATIONS_TTL_MS ? entry.list : null;
 }
 
-export function createConversation(notebookId: number): Promise<ChatConversation> {
-  return getJson<ChatConversation>(`/api/notebooks/${notebookId}/chats`, { method: "POST" });
+function clearConversations(notebookId?: number): void {
+  if (notebookId === undefined) {
+    conversationsCache.clear();
+    conversationsInflight.clear();
+    return;
+  }
+  conversationsCache.delete(notebookId);
+  conversationsInflight.delete(notebookId);
+}
+
+export async function loadConversations(
+  notebookId: number,
+  { force = false }: { force?: boolean } = {}
+): Promise<ChatConversation[]> {
+  if (!force) {
+    const cached = cachedConversations(notebookId);
+    if (cached) return cached;
+    const pending = conversationsInflight.get(notebookId);
+    if (pending) return pending;
+  }
+  const request = getJson<ChatConversation[]>(`/api/notebooks/${notebookId}/chats`)
+    .then((list) => {
+      conversationsCache.set(notebookId, { list, at: Date.now() });
+      return list;
+    })
+    .finally(() => {
+      if (conversationsInflight.get(notebookId) === request) {
+        conversationsInflight.delete(notebookId);
+      }
+    });
+  conversationsInflight.set(notebookId, request);
+  return request;
+}
+
+export async function createConversation(notebookId: number): Promise<ChatConversation> {
+  const conversation = await getJson<ChatConversation>(`/api/notebooks/${notebookId}/chats`, {
+    method: "POST"
+  });
+  clearConversations(notebookId);
+  return conversation;
 }
 
 export function loadConversation(
@@ -65,16 +114,21 @@ export function loadConversation(
   return getJson<ChatDetail>(`/api/chats/${chatId}${query}`);
 }
 
-export function renameConversation(chatId: number, title: string): Promise<ChatConversation> {
-  return getJson<ChatConversation>(`/api/chats/${chatId}`, {
+export async function renameConversation(chatId: number, title: string): Promise<ChatConversation> {
+  const updated = await getJson<ChatConversation>(`/api/chats/${chatId}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ title })
   });
+  // The chat id alone does not identify its notebook; a full clear is cheap.
+  clearConversations();
+  return updated;
 }
 
-export function deleteConversation(chatId: number): Promise<{ deleted: boolean }> {
-  return getJson<{ deleted: boolean }>(`/api/chats/${chatId}`, { method: "DELETE" });
+export async function deleteConversation(chatId: number): Promise<{ deleted: boolean }> {
+  const result = await getJson<{ deleted: boolean }>(`/api/chats/${chatId}`, { method: "DELETE" });
+  clearConversations();
+  return result;
 }
 
 export class ChatRequestError extends Error {
