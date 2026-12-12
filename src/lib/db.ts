@@ -263,6 +263,10 @@ CREATE INDEX IF NOT EXISTS idx_quiz_exams_notebook ON quiz_exams(notebook_id, cr
 CREATE INDEX IF NOT EXISTS idx_quiz_exam_items_exam ON quiz_exam_items(exam_id, ord);
 CREATE INDEX IF NOT EXISTS idx_quiz_exam_attempts_exam ON quiz_exam_attempts(exam_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quiz_exam_attempts_user ON quiz_exam_attempts(user_id, started_at DESC);
+-- "latest graded attempt" lookups (notebook views, bundle, Home) order by
+-- submitted_at, not started_at.
+CREATE INDEX IF NOT EXISTS idx_quiz_exam_attempts_latest
+  ON quiz_exam_attempts(exam_id, submitted_at DESC) WHERE status = 'graded';
 CREATE INDEX IF NOT EXISTS idx_chat_conversations_notebook ON chat_conversations(notebook_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cards_notebook ON cards(notebook_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -300,6 +304,8 @@ CREATE TABLE IF NOT EXISTS review_log (
 );
 
 CREATE INDEX IF NOT EXISTS idx_review_log_card ON review_log(card_id, graded_at);
+-- Admin trends and weekly activity filter by date across all cards.
+CREATE INDEX IF NOT EXISTS idx_review_log_graded ON review_log(graded_at);
 `;
 
 const CHAT_REBUILD_KEY = 'chat_overhaul_v1';

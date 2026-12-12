@@ -86,25 +86,25 @@ export async function listNotebookViews(
 ): Promise<NotebookViewRow[]> {
   const result = await db.execute({
     // Independent subqueries: joining sources x cards x reviews in one query
-    // multiplies rows (sources * cards) before DISTINCT collapses them.
+    // multiplies rows (sources * cards) before DISTINCT collapses them. The
+    // latest graded quiz was once three identical correlated subqueries; one
+    // join on its id returns all three columns in a single lookup.
     sql: `SELECT nb.id, nb.user_id, nb.title, nb.created_at,
                  (SELECT COUNT(*) FROM sources s WHERE s.notebook_id = nb.id) AS sources,
                  (SELECT COUNT(*) FROM cards c WHERE c.notebook_id = nb.id) AS cards,
                  (SELECT COUNT(*) FROM cards c JOIN reviews r ON r.card_id = c.id
                    WHERE c.notebook_id = nb.id AND r.due <= ?) AS due,
-                 (SELECT a.exam_id FROM quiz_exam_attempts a
-                    JOIN quiz_exams e ON e.id = a.exam_id
-                   WHERE e.notebook_id = nb.id AND a.status = 'graded'
-                   ORDER BY a.submitted_at DESC, a.id DESC LIMIT 1) AS last_quiz_exam,
-                 (SELECT a.score FROM quiz_exam_attempts a
-                    JOIN quiz_exams e ON e.id = a.exam_id
-                   WHERE e.notebook_id = nb.id AND a.status = 'graded'
-                   ORDER BY a.submitted_at DESC, a.id DESC LIMIT 1) AS last_quiz_score,
-                 (SELECT a.submitted_at FROM quiz_exam_attempts a
-                    JOIN quiz_exams e ON e.id = a.exam_id
-                   WHERE e.notebook_id = nb.id AND a.status = 'graded'
-                   ORDER BY a.submitted_at DESC, a.id DESC LIMIT 1) AS last_quiz_at
+                 lq.exam_id AS last_quiz_exam,
+                 lq.score AS last_quiz_score,
+                 lq.submitted_at AS last_quiz_at
           FROM notebooks nb
+          LEFT JOIN quiz_exam_attempts lq ON lq.id = (
+            SELECT a.id FROM quiz_exam_attempts a
+              JOIN quiz_exams e ON e.id = a.exam_id
+             WHERE e.notebook_id = nb.id AND a.status = 'graded'
+             ORDER BY a.submitted_at DESC, a.id DESC
+             LIMIT 1
+          )
           WHERE nb.user_id = ?
           ORDER BY nb.created_at DESC, nb.id DESC`,
     args: [now.toISOString(), userId]
