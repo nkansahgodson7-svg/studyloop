@@ -134,6 +134,45 @@ export default function ChatScreen({
   // A tap on the jump button scrolls smoothly; its own scroll events must not
   // bring the button back while it travels.
   const jumpingRef = useRef(false);
+  // Token deltas are coalesced into one state update per frame: every update
+  // re-parses the whole growing answer as Markdown, which is the screen's most
+  // expensive render.
+  const pendingDeltaRef = useRef({ text: "", artifact: "" });
+  const deltaFrameRef = useRef<number | null>(null);
+
+  const flushDeltas = useCallback(() => {
+    deltaFrameRef.current = null;
+    const pending = pendingDeltaRef.current;
+    if (!pending.text && !pending.artifact) return;
+    pendingDeltaRef.current = { text: "", artifact: "" };
+    setStream((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        text: prev.text + pending.text,
+        artifact:
+          prev.artifact && pending.artifact
+            ? { ...prev.artifact, text: prev.artifact.text + pending.artifact }
+            : prev.artifact
+      };
+    });
+  }, []);
+
+  const queueDelta = useCallback(
+    (kind: "text" | "artifact", chunk: string) => {
+      pendingDeltaRef.current[kind] += chunk;
+      if (deltaFrameRef.current !== null) return;
+      deltaFrameRef.current = requestAnimationFrame(flushDeltas);
+    },
+    [flushDeltas]
+  );
+
+  useEffect(
+    () => () => {
+      if (deltaFrameRef.current !== null) cancelAnimationFrame(deltaFrameRef.current);
+    },
+    []
+  );
 
   messagesRef.current = messages;
   hasMoreRef.current = hasMore;
@@ -320,20 +359,18 @@ export default function ChatScreen({
           },
           onGrounding: (label, sources) =>
             setStream((prev) => (prev ? { ...prev, grounding: label, sources } : prev)),
-          onDelta: (text) =>
-            setStream((prev) => (prev ? { ...prev, text: prev.text + text } : prev)),
+          onDelta: (text) => queueDelta("text", text),
           onQuizProgress: (written, total) =>
             setStream((prev) => (prev ? { ...prev, quiz: { written, total } } : prev)),
           onQuizSkipped: () => setStream((prev) => (prev ? { ...prev, quiz: null } : prev)),
           onArtifactStart: (artifact) =>
             setStream((prev) => (prev ? { ...prev, artifact: { ...artifact, text: "" } } : prev)),
-          onArtifactDelta: (text) =>
-            setStream((prev) =>
-              prev?.artifact ? { ...prev, artifact: { ...prev.artifact, text: prev.artifact.text + text } } : prev
-            )
+          onArtifactDelta: (text) => queueDelta("artifact", text)
         },
         controller.signal
       );
+      // Put the last coalesced tokens on screen before the saved message loads.
+      flushDeltas();
       await refresh().catch(() => {
         setTurnError({
           userMessageId: userId,
