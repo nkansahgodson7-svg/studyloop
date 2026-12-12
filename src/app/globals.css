@@ -2776,6 +2776,8 @@ picture {
   box-shadow: 0 -12px 40px -16px rgba(20, 25, 54, 0.35);
   overscroll-behavior: contain;
   transform: translateY(102%);
+  transform-origin: 50% 100%;
+  will-change: transform;
   /* Fast start, long settle: the sheet arrives like it was flicked up. */
   transition: transform 0.42s cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -2784,13 +2786,70 @@ picture {
   transform: none;
 }
 
+/* Remount wrapper for sheet-to-sheet swaps. `display: contents` adds no box
+   and, crucially, no containing block: the panel still anchors to .sheet-root. */
+.sheet-view {
+  display: contents;
+}
+
+@keyframes sheetSwapIn {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(24px, 0, 0) scale(0.985);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(-4px, 0, 0) scale(1.004);
+  }
+  76% {
+    transform: translate3d(1.5px, 0, 0) scale(0.999);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sheet-view.is-swapped .sheet-panel {
+  animation: sheetSwapIn 0.52s var(--ease-out);
+}
+
+/* Closing (or grabbing) must win over a still-running swap animation. */
+.sheet-root:not(.is-open) .sheet-view.is-swapped .sheet-panel,
+.sheet-root.is-dragging .sheet-panel {
+  animation: none;
+}
+
+.sheet-root.is-dragging .sheet-panel {
+  transition: none;
+}
+
+.sheet-root.is-dragging .sheet-scrim {
+  transition: none;
+}
+
+.sheet-root.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .sheet__grab {
+  position: relative;
   width: 38px;
   height: 4px;
   margin: 0 auto 12px;
   border-radius: 999px;
   background: var(--line-strong);
   flex: 0 0 auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+/* A 4px bar is hard to catch; this extends the hit target without drawing. */
+.sheet__grab::before {
+  content: "";
+  position: absolute;
+  inset: -12px -44px;
 }
 
 .sheet__head {
@@ -2800,6 +2859,13 @@ picture {
   gap: 12px;
   margin-bottom: 14px;
   flex: 0 0 auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet-root.is-dragging .sheet__grab,
+.sheet-root.is-dragging .sheet__head {
+  cursor: grabbing;
 }
 
 .sheet__title {
@@ -6989,6 +7055,15 @@ picture {
   .row:hover,
   .row:hover .row__tile {
     transform: none;
+  }
+
+  .sheet-panel,
+  .sheet-scrim {
+    transition: none;
+  }
+
+  .sheet-view.is-swapped .sheet-panel {
+    animation: none;
   }
 }
 
