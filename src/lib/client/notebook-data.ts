@@ -12,6 +12,7 @@ export interface NotebookSource {
 
 export interface NotebookCard {
   id: number;
+  sourceId?: number | null;
   front: string;
   back: string;
   createdAt: string;

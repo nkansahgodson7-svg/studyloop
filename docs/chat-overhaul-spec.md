@@ -132,7 +132,7 @@ CREATE INDEX idx_chat_messages_conversation ON chat_messages(conversation_id, id
 
 `grounding` is NULL on user messages. `status = 'error'` is reserved for an
 assistant row that failed before producing visible text (normally no row is
-written on failure; see §7.5).
+written on failure; see §7.6).
 
 ### 5.3 `SourceRef` JSON shape
 
@@ -257,14 +257,34 @@ System prompt (rewritten from today's `buildSystemPrompt`):
 User message assembly:
 
 - `<history>` block: last **8 turns** (user+assistant), trimmed to a
-  `CHAT_HISTORY_CHARS` budget (default 6000) from the newest backwards.
-- `<excerpts>` block: numbered excerpts from the latest retrieval.
-- Final line: the actual question.
+  `CHAT_HISTORY_TOKENS` budget (default 1500 tokens, approximate via ~4
+  characters per token) from the newest backwards. A single message is clipped
+  to `CHAT_HISTORY_MESSAGE_TOKENS` (default 2000) so one long answer cannot
+  exhaust the free tier's per-minute tokens on the next turn.
+- `<excerpts>` block: numbered excerpts from the latest retrieval, sent **once**
+  in the system prompt (not repeated in the user message).
+- `<prior_chats>` block: up to 3 relevant turns recalled from other
+  conversations in the same notebook (see 7.3).
+- The user message is just the actual question.
 
 If retrieval returns nothing, the excerpts block is omitted and the prompt tells
 the model to answer generally.
 
-### 7.3 Control-line handling
+### 7.3 Cross-chat memory
+
+- `chat_messages` has an FTS5 index over **user questions** only (triggers keep
+  it in sync on insert, delete and edit).
+- Before each answer, search that index with the current question, excluding the
+  current conversation, scoped by notebook **and** user id.
+- Take the next complete assistant answer (not an artifact note) for each hit,
+  cap each turn (240-char question, 360-char answer) and the whole block
+  (~900 chars), then add it to the system prompt as `<prior_chats>`.
+- Read-only and local: recall costs one FTS query, never another model call.
+- Turns whose answer created or updated an artifact are skipped; the artifact
+  itself is not pasted into memory.
+
+
+### 7.4 Control-line handling
 
 - Parse the leading `[[grounding:...]][[used:...]]` marker from the first
   deltas, strip it from the user-visible stream, and emit a `grounding` frame.
@@ -274,7 +294,7 @@ the model to answer generally.
 - Filter `used` to valid excerpt numbers; dedupe; resolve `SourceRef`s from the
   hit set.
 
-### 7.4 Title generation
+### 7.5 Title generation
 
 - Trigger once per conversation, after the first assistant answer completes and
   `title_source = 'auto'` and the title is still `'New chat'`.
@@ -285,7 +305,7 @@ the model to answer generally.
   truncated to 40 chars and `title_source = 'fallback'`.
 - Runs after the `done` frame so it never delays the answer.
 
-### 7.5 Failure, stop, and persistence semantics
+### 7.6 Failure, stop, and persistence semantics
 
 Order of operations for a turn:
 
@@ -492,17 +512,24 @@ Removed:
 
 | Env | Default | Purpose |
 |---|---|---|
-| `GROQ_MODEL` | `openai/gpt-oss-20b` | Chat + title model |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Chat, title, cards and quiz model |
+| `GROQ_QUIZ_MODEL` | `GROQ_MODEL` | Optional quiz-only model |
 | `CHAT_HISTORY_TURNS` | `8` | Turns included in the prompt |
-| `CHAT_HISTORY_CHARS` | `6000` | Character budget for history |
+| `CHAT_HISTORY_TOKENS` | `1500` | Token budget for history (approx. 4 chars/token) |
+| `CHAT_HISTORY_MESSAGE_TOKENS` | `2000` | Per-message cap inside the history |
+| `CHAT_HISTORY_CHARS` | unset | Legacy character budget; converted to tokens when set |
 | `CHAT_PAGE_SIZE` | `50` | Messages per page |
 | `CHAT_QUESTION_MAX` | `2000` | Max question length (was 1000) |
-| `CHAT_MAX_TOKENS` | `8000` | Answer length cap, reasoning included (was 1200; long study guides were cut off) |
+| `CHAT_MAX_TOKENS` | `3000` | Answer length cap for normal chat, reasoning included |
+| `CHAT_ARTIFACT_MAX_TOKENS` | `6000` | Longer cap when the question asks for a kept artifact |
 | `CHAT_HOURLY_LIMIT` | `150` | Chat messages per user per hour |
 | `CHAT_TITLE_HOURLY_LIMIT` | `30` | Title generations per user per hour |
 
 All read through `process.env` with code defaults; no new required production
-variables.
+variables. The free Groq tier is 1,000 requests/day and 8,000 tokens/minute per
+account, so a 413/429 response carries a `retry-after`; the app retries once
+when the wait is short and otherwise tells the user to wait rather than
+blaming the API key.
 
 ---
 

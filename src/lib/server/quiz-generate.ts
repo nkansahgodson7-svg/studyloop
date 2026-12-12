@@ -6,6 +6,13 @@ import { resolveLlmKey } from './llm-key';
 import { QUIZ_GENERATE_LIMIT, rateLimitResponse } from './ratelimit';
 import { validationError } from './errors';
 import {
+  fetchWithRetry,
+  groqQuizModel,
+  isGptOss,
+  llmRequestError,
+  retryAfterSeconds
+} from './groq';
+import {
   buildGenerationContext,
   normalizeFront,
   resolveGenerationSelections,
@@ -233,34 +240,38 @@ export function parseGeneratedBatch(
 async function groqQuizBatch(apiKey: string, system: string, user: string): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), QUIZ_LLM_TIMEOUT_MS);
-  const model = process.env.GROQ_QUIZ_MODEL ?? process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
+  const model = groqQuizModel();
   try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        temperature: 0.4,
-        // Reasoning models spend completion tokens thinking first; too small a
-        // budget leaves no room for the JSON itself.
-        max_tokens: 6000,
-        ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user }
-        ]
-      })
-    });
+    const res = await fetchWithRetry(
+      'https://api.groq.com/openai/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.4,
+          // Reasoning models spend completion tokens thinking first; too small a
+          // budget leaves no room for the JSON itself.
+          max_tokens: 6000,
+          ...(isGptOss(model) ? { reasoning_effort: 'low' } : {}),
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user }
+          ]
+        })
+      },
+      controller.signal
+    );
     if (!res.ok) {
       // Provider detail can echo request data; keep it in server logs only.
       const detail = (await res.text().catch(() => '')).slice(0, 200);
       console.error(`LLM request failed (${res.status})`, detail);
-      throw validationError(
-        'LLM_ERROR',
-        `The AI provider returned an error (${res.status}). Check your API key or try again.`,
-        502
+      const error = llmRequestError(
+        res.status,
+        retryAfterSeconds(res.headers.get('retry-after'))
       );
+      throw validationError('LLM_ERROR', error.message, 502);
     }
     const body = (await res.json()) as {
       choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;

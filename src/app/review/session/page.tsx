@@ -6,9 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { Ring } from "@/components/ui/Ring";
 import { Icon, clamp, plural } from "@/components/ui/icons";
-import { authRedirectFor, getJson, type CardRow, type Notebook, type SourceRow } from "@/lib/client/api";
+import { authRedirectFor, getJson, type Notebook } from "@/lib/client/api";
 import type { UserSummary } from "@/lib/client/summary";
 import { notebookViewsCache, summaryCache } from "@/lib/client/cache";
+import { loadNotebook } from "@/lib/client/notebook-data";
 
 type GradeKey = "again" | "hard" | "good" | "easy";
 const RATING: Record<GradeKey, number> = { again: 1, hard: 2, good: 3, easy: 4 };
@@ -111,14 +112,14 @@ function ReviewSession() {
         const notebooks: Notebook[] = notebookParam && notebookParam !== "all"
           ? [{ id: Number(notebookParam), title: "", createdAt: "" }]
           : await getJson<Notebook[]>("/api/notebooks");
+        // One bundle carries the title, sources and cards; the separate
+        // sources + cards + notebook-detail requests cost three round trips per
+        // notebook for the same rows. Forced so a card graded seconds ago in
+        // another tab is not served from the 30s bundle cache.
         const collected = await Promise.all(
           notebooks.map(async (notebook) => {
-            const [sources, cardsRes, detail] = await Promise.all([
-              getJson<SourceRow[]>(`/api/notebooks/${notebook.id}/sources`),
-              getJson<{ cards: CardRow[] }>(`/api/notebooks/${notebook.id}/cards`),
-              notebookParam && notebookParam !== "all" ? getJson<Notebook>(`/api/notebooks/${notebook.id}`) : Promise.resolve(null)
-            ]);
-            return { notebook, sources, cards: cardsRes.cards, title: detail?.title };
+            const bundle = await loadNotebook(notebook.id, { force: true });
+            return { notebook, sources: bundle.sources, cards: bundle.cards, title: bundle.title };
           })
         );
         const queue: QueueEntry[] = [];

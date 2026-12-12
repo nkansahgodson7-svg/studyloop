@@ -13,6 +13,7 @@ import {
   type RequestedGenerationSource
 } from './generation-material';
 import { LLM_GENERATE_LIMIT, rateLimitResponse } from './ratelimit';
+import { groqModel, fetchWithRetry, llmRequestError, retryAfterSeconds } from './groq';
 import { applyGrade, fromReviewRow, newReview, toReviewColumns, type StoredReview } from './fsrs';
 
 export const MIN_GENERATE_CARDS = 1;
@@ -571,21 +572,26 @@ const CARDS_LLM_TIMEOUT_MS = 45_000;
 
 async function groqBatch(apiKey: string, system: string, user: string): Promise<string> {
   let res: Response;
+  const signal = AbortSignal.timeout(CARDS_LLM_TIMEOUT_MS);
   try {
-    res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      signal: AbortSignal.timeout(CARDS_LLM_TIMEOUT_MS),
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
-        temperature: 0.4,
-        max_tokens: 4000,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user }
-        ]
-      })
-    });
+    res = await fetchWithRetry(
+      'https://api.groq.com/openai/v1/chat/completions',
+      {
+        method: 'POST',
+        signal,
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: groqModel(),
+          temperature: 0.4,
+          max_tokens: 4000,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user }
+          ]
+        })
+      },
+      signal
+    );
   } catch (error) {
     if ((error as Error).name === 'TimeoutError' || (error as Error).name === 'AbortError') {
       throw validationError(
@@ -600,11 +606,8 @@ async function groqBatch(apiKey: string, system: string, user: string): Promise<
     // Provider detail can echo request data; keep it in server logs only.
     const detail = (await res.text().catch(() => '')).slice(0, 200);
     console.error(`LLM request failed (${res.status})`, detail);
-    throw validationError(
-      'LLM_ERROR',
-      `The AI provider returned an error (${res.status}). Check your API key or try again.`,
-      502
-    );
+    const error = llmRequestError(res.status, retryAfterSeconds(res.headers.get('retry-after')));
+    throw validationError('LLM_ERROR', error.message, 502);
   }
   const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
   return body.choices?.[0]?.message?.content ?? '';

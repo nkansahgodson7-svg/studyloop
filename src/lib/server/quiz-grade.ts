@@ -1,6 +1,7 @@
 import type { QuizAnswer, QuizBreakdown, QuizBreakdownRow, QuizItemFeedback } from '../quiz';
 import { QUIZ_KIND_LABELS } from '../quiz';
 import { buildQuizGradingPrompt, QUIZ_GRADING_SYSTEM } from './quiz-prompt';
+import { groqQuizModel } from './groq';
 import type { QuizItemRow } from './quiz';
 
 export const GRADING_TIMEOUT_MS = 20_000;
@@ -170,7 +171,7 @@ async function groqGrade(apiKey: string, system: string, user: string): Promise<
       headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        model: process.env.GROQ_QUIZ_MODEL ?? process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
+        model: groqQuizModel(),
         temperature: 0,
         max_tokens: 2000,
         messages: [

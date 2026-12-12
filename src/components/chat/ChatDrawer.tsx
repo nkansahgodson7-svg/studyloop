@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { SheetFrame, useSheet } from "@/components/ui/Sheet";
 import {
+  cachedConversations,
   deleteConversation,
   loadConversations,
   renameConversation,
@@ -38,7 +39,10 @@ export default function ChatDrawer({
   onDeleted: (id: number) => void;
 }) {
   const { close } = useSheet();
-  const [conversations, setConversations] = useState<ChatConversation[] | null>(null);
+  // The notebook screen usually fetched this list a moment ago.
+  const [conversations, setConversations] = useState<ChatConversation[] | null>(() =>
+    cachedConversations(notebookId)
+  );
   const [error, setError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [draft, setDraft] = useState("");

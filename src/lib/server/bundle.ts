@@ -12,17 +12,20 @@ export async function notebookBundle(db: Client, req: Request, idRaw: string): P
     if (!Number.isInteger(notebookId)) {
       return NextResponse.json({ error: 'unknown notebook' }, { status: 404 });
     }
-    const notebook = await ownNotebook(db, user.id, notebookId);
-    if (!notebook) {
-      return NextResponse.json({ error: 'unknown notebook' }, { status: 404 });
-    }
 
-    const [sources, cards, batches, lastQuiz] = await Promise.all([
+    // The ownership check used to gate the four reads, adding a full database
+    // round trip before the notebook could paint. They are independent, so run
+    // them together; a foreign id still returns 404 without exposing its rows.
+    const [notebook, sources, cards, batches, lastQuiz] = await Promise.all([
+      ownNotebook(db, user.id, notebookId),
       listSources(db, notebookId),
       listCardsWithReview(db, notebookId),
       listCardBatches(db, notebookId),
       lastQuizForNotebook(db, notebookId)
     ]);
+    if (!notebook) {
+      return NextResponse.json({ error: 'unknown notebook' }, { status: 404 });
+    }
 
     return NextResponse.json({
       id: notebook.id,

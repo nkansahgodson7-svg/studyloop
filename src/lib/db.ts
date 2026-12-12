@@ -263,6 +263,10 @@ CREATE INDEX IF NOT EXISTS idx_quiz_exams_notebook ON quiz_exams(notebook_id, cr
 CREATE INDEX IF NOT EXISTS idx_quiz_exam_items_exam ON quiz_exam_items(exam_id, ord);
 CREATE INDEX IF NOT EXISTS idx_quiz_exam_attempts_exam ON quiz_exam_attempts(exam_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quiz_exam_attempts_user ON quiz_exam_attempts(user_id, started_at DESC);
+-- "latest graded attempt" lookups (notebook views, bundle, Home) order by
+-- submitted_at, not started_at.
+CREATE INDEX IF NOT EXISTS idx_quiz_exam_attempts_latest
+  ON quiz_exam_attempts(exam_id, submitted_at DESC) WHERE status = 'graded';
 CREATE INDEX IF NOT EXISTS idx_chat_conversations_notebook ON chat_conversations(notebook_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cards_notebook ON cards(notebook_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -300,6 +304,8 @@ CREATE TABLE IF NOT EXISTS review_log (
 );
 
 CREATE INDEX IF NOT EXISTS idx_review_log_card ON review_log(card_id, graded_at);
+-- Admin trends and weekly activity filter by date across all cards.
+CREATE INDEX IF NOT EXISTS idx_review_log_graded ON review_log(graded_at);
 `;
 
 const CHAT_REBUILD_KEY = 'chat_overhaul_v1';
@@ -337,6 +343,57 @@ async function rebuildChatTablesOnce(db: Client): Promise<void> {
   await db.execute({
     sql: 'INSERT INTO schema_meta (key, value) VALUES (?, ?)',
     args: [CHAT_REBUILD_KEY, new Date().toISOString()]
+  });
+}
+
+/**
+ * Full-text index over user questions, so a new chat can recall relevant
+ * earlier chats from the same notebook. Only user turns are indexed; the
+ * assistant answer is looked up from the next message when a hit is used.
+ *
+ * A standalone FTS table (not external-content) keeps `COUNT(*)` and rebuilds
+ * honest: an external-content table reports the row count of chat_messages,
+ * which made the first-run backfill look unnecessary. Created after
+ * `rebuildChatTablesOnce` because that one-time migration drops the legacy
+ * chat_messages table.
+ */
+const CHAT_MEMORY_INDEX_KEY = 'chat_memory_index_v1';
+
+async function ensureChatMemoryIndex(db: Client): Promise<void> {
+  await db.executeMultiple(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS chat_messages_fts USING fts5(content);
+
+    CREATE TRIGGER IF NOT EXISTS chat_messages_fts_ai AFTER INSERT ON chat_messages
+    WHEN new.role = 'user' BEGIN
+      INSERT INTO chat_messages_fts(rowid, content) VALUES (new.id, new.content);
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS chat_messages_fts_ad AFTER DELETE ON chat_messages
+    WHEN old.role = 'user' BEGIN
+      DELETE FROM chat_messages_fts WHERE rowid = old.id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS chat_messages_fts_au AFTER UPDATE OF content ON chat_messages
+    WHEN new.role = 'user' BEGIN
+      DELETE FROM chat_messages_fts WHERE rowid = old.id;
+      INSERT INTO chat_messages_fts(rowid, content) VALUES (new.id, new.content);
+    END;
+  `);
+  // First run after this feature: index the questions that already exist.
+  const marker = await db.execute({
+    sql: 'SELECT value FROM schema_meta WHERE key = ?',
+    args: [CHAT_MEMORY_INDEX_KEY]
+  });
+  if (marker.rows.length > 0) {
+    return;
+  }
+  await db.execute('DELETE FROM chat_messages_fts');
+  await db.execute(
+    "INSERT INTO chat_messages_fts(rowid, content) SELECT id, content FROM chat_messages WHERE role = 'user'"
+  );
+  await db.execute({
+    sql: 'INSERT INTO schema_meta (key, value) VALUES (?, ?)',
+    args: [CHAT_MEMORY_INDEX_KEY, new Date().toISOString()]
   });
 }
 
@@ -508,6 +565,7 @@ export async function applySchema(db: Client): Promise<void> {
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation ON chat_messages(conversation_id, id)'
   );
+  await ensureChatMemoryIndex(db);
   // Column added after table creation: pre-existing databases get it best-effort.
   try {
     await db.execute('ALTER TABLE reviews ADD COLUMN fsrs_meta TEXT');

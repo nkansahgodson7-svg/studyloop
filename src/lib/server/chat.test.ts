@@ -13,12 +13,20 @@ import {
   messagePost,
   messageRegenerate,
   messageRetry,
+  maxTokensFor,
   parseControlLine,
   resolveLlmKey,
+  HISTORY_MESSAGE_TOKENS,
   type ChatDeps,
   type PromptExcerpt
 } from './chat';
-import { createConversation, deleteMessagesAfter, listMessages } from './conversations';
+import {
+  createConversation,
+  createMessage,
+  deleteMessagesAfter,
+  historyForPrompt,
+  listMessages
+} from './conversations';
 import { getArtifactVersion, listArtifacts, listArtifactVersions } from './artifacts';
 import { ingestTextSource } from './ingest/ingest';
 import { listQuizExams, listQuizItems } from './quiz';
@@ -287,6 +295,171 @@ describe('chat conversations', () => {
     expect(seenMessages[0]!.content).toContain('How do mitochondria produce ATP?');
     expect(seenMessages[1]!.role).toBe('assistant');
     expect(seenMessages[2]).toMatchObject({ role: 'user', content: 'And the folds?' });
+  });
+
+  it('remembers two user messages ago in the same conversation', async () => {
+    const conversation = await createConversation(db, notebookId);
+    await createMessage(db, conversation.id, { role: 'user', content: 'What is ATP?' });
+    await createMessage(db, conversation.id, { role: 'assistant', content: 'The cell energy carrier.' });
+    await createMessage(db, conversation.id, { role: 'user', content: 'Where is it made?' });
+    await createMessage(db, conversation.id, { role: 'assistant', content: 'Mostly in mitochondria.' });
+
+    let seenMessages: Array<{ role: string; content: string }> = [];
+    const res = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${conversation.id}/messages`,
+        JSON.stringify({ question: 'Why is it important?' }),
+        token
+      ),
+      String(conversation.id),
+      {
+        search: async () => [],
+        resolveLlmKey: async () => 'test-key',
+        completeStream: (_apiKey, _system, messages) => {
+          seenMessages = messages;
+          return iterOf(['[[grounding:general]] [[used:]]\n', 'It stores usable energy.']);
+        },
+        genTitle: async () => undefined
+      }
+    );
+    await readSse(res);
+
+    expect(seenMessages).toEqual([
+      { role: 'user', content: 'What is ATP?' },
+      { role: 'assistant', content: 'The cell energy carrier.' },
+      { role: 'user', content: 'Where is it made?' },
+      { role: 'assistant', content: 'Mostly in mitochondria.' },
+      { role: 'user', content: 'Why is it important?' }
+    ]);
+  });
+
+  it('clips an oversized newest turn instead of sending it whole', async () => {
+    const conversation = (await createConversation(db, notebookId)).id;
+    const long = 'x'.repeat(20_000);
+    await createMessage(db, conversation, { role: 'user', content: 'Summarise respiration.' });
+    await createMessage(db, conversation, { role: 'assistant', content: long });
+
+    let seenMessages: Array<{ role: string; content: string }> = [];
+    const res = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${conversation}/messages`,
+        JSON.stringify({ question: 'And the folds?' }),
+        token
+      ),
+      String(conversation),
+      {
+        search: async () => [],
+        resolveLlmKey: async () => 'test-key',
+        completeStream: (_apiKey, _system, messages) => {
+          seenMessages = messages;
+          return iterOf(['[[grounding:general]] [[used:]]\n', 'Cristae.']);
+        },
+        genTitle: async () => undefined,
+        memory: async () => []
+      }
+    );
+    await readSse(res);
+
+    const clipped = seenMessages.find((message) => message.role === 'assistant')!.content;
+    expect(clipped.length).toBeLessThanOrEqual(HISTORY_MESSAGE_TOKENS * 4);
+    expect(clipped.endsWith('[earlier part trimmed]')).toBe(true);
+    expect(seenMessages.at(-1)).toEqual({ role: 'user', content: 'And the folds?' });
+  });
+
+  it('drops older turns once the token budget is spent', async () => {
+    const conversation = (await createConversation(db, notebookId)).id;
+    for (let i = 0; i < 4; i += 1) {
+      await createMessage(db, conversation, {
+        role: i % 2 === 0 ? 'user' : 'assistant',
+        content: `${i} `.repeat(600).trim()
+      });
+    }
+    const history = await historyForPrompt(db, conversation, null, 8, 500, 500);
+    expect(history).toHaveLength(1);
+    expect(history[0]!.content.length).toBeLessThanOrEqual(500 * 4);
+  });
+
+  it('sends excerpts once, in the system prompt', async () => {
+    const conversation = (await createConversation(db, notebookId)).id;
+    const excerpt = 'Chloroplasts carry out photosynthesis in plant cells.';
+    let seenMessages: Array<{ role: string; content: string }> = [];
+    let seenSystem = '';
+    const res = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${conversation}/messages`,
+        JSON.stringify({ question: 'Where does photosynthesis happen?' }),
+        token
+      ),
+      String(conversation),
+      {
+        search: async () => [{ ...searchHit, id: 99, sourceId: 0, text: excerpt }],
+        resolveLlmKey: async () => 'test-key',
+        completeStream: (_apiKey, system, messages) => {
+          seenSystem = system;
+          seenMessages = messages;
+          return iterOf(['[[grounding:sources]] [[used:1]]\n', 'In chloroplasts.']);
+        },
+        genTitle: async () => undefined,
+        memory: async () => []
+      }
+    );
+    await readSse(res);
+
+    expect(seenSystem).toContain(excerpt);
+    expect(seenMessages.at(-1)).toEqual({
+      role: 'user',
+      content: 'Where does photosynthesis happen?'
+    });
+    expect(seenMessages.some((message) => message.content.includes(excerpt))).toBe(false);
+  });
+
+  it('recalls relevant turns from earlier chats in the same notebook', async () => {
+    const conversation = (await createConversation(db, notebookId)).id;
+    let seenSystem = '';
+    const res = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${conversation}/messages`,
+        JSON.stringify({ question: 'What is the Krebs cycle?' }),
+        token
+      ),
+      String(conversation),
+      {
+        search: async () => [],
+        resolveLlmKey: async () => 'test-key',
+        completeStream: (_apiKey, system) => {
+          seenSystem = system;
+          return iterOf(['[[grounding:general]] [[used:]]\n', 'It makes NADH.']);
+        },
+        genTitle: async () => undefined,
+        memory: async (_db, input) => {
+          expect(input.notebookId).toBe(notebookId);
+          expect(input.conversationId).toBe(conversation);
+          return [
+            {
+              conversationTitle: 'Cell respiration',
+              question: 'What does the Krebs cycle produce?',
+              answer: 'NADH, FADH2 and a little ATP.'
+            }
+          ];
+        }
+      }
+    );
+    await readSse(res);
+
+    expect(seenSystem).toContain('<prior_chats>');
+    expect(seenSystem).toContain('What does the Krebs cycle produce?');
+    expect(seenSystem).toContain('NADH, FADH2 and a little ATP.');
+  });
+
+  it('uses a longer output cap for artifact requests than for chat', () => {
+    const chat = maxTokensFor('Explain oxidative phosphorylation.');
+    const artifact = maxTokensFor('Make a study guide for cellular respiration.');
+    expect(chat).toBeGreaterThan(0);
+    expect(chat).toBeLessThan(artifact);
   });
 
   it('answers from general knowledge with an explicit label', async () => {

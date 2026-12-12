@@ -154,7 +154,7 @@ export async function listSources(db: Client, notebookId: number): Promise<Sourc
 
 const MAX_QUERY_TERMS = 12;
 
-function ftsQueryFor(query: string): string | null {
+export function ftsQueryFor(query: string): string | null {
   const match = query
     .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
     .split(/\s+/)
