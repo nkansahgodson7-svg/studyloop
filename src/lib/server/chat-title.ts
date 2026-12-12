@@ -1,5 +1,6 @@
 import type { Client } from '@libsql/client';
 import { rateLimit } from './ratelimit';
+import { groqModel } from './groq';
 import {
   DEFAULT_TITLE,
   setGeneratedTitle,
@@ -40,7 +41,7 @@ export const groqTitle: TitleCompleter = async (apiKey, prompt) => {
     signal: AbortSignal.timeout(TITLE_TIMEOUT_MS),
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
+      model: groqModel(),
       stream: false,
       temperature: 0.3,
       max_tokens: 24,

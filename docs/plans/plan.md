@@ -89,9 +89,11 @@ exit criterion.
   over real notebook data) + mocked-model test for the deterministic refusal (97 tests,
   console clean, error/503 states verified live).
 - [x] Follow-up memory — within one conversation, send recent turns to the model
-  (currently 8 turns, capped at 6,000 characters); add regression coverage for
-  remembering a detail from two user messages ago (`chat.test.ts`). This is not
-  persistent memory across chats.
+  (8 turns, token-budgeted and per-message clipped); regression coverage for
+  remembering a detail from two user messages ago (`chat.test.ts`).
+- [x] Cross-chat memory — FTS over earlier user questions in the same notebook,
+  scoped by user id; up to 3 relevant question/answer turns go into the system
+  prompt as `<prior_chats>` with no extra model call (`chat-memory.test.ts`).
 
 ### Phase 5: Review Loop (flashcards)
 

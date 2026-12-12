@@ -192,6 +192,7 @@ export async function streamTurn(
         error?: string;
         code?: string;
         retryable?: boolean;
+        retryAfterSeconds?: number;
       };
       try {
         parsed = JSON.parse(frame.slice("data: ".length).trim()) as typeof parsed;
@@ -223,7 +224,9 @@ export async function streamTurn(
           status: 502,
           code: parsed.code,
           retryable: parsed.retryable ?? true,
-          userMessageId: parsed.userMessageId
+          userMessageId: parsed.userMessageId,
+          retryAfterSeconds:
+            typeof parsed.retryAfterSeconds === "number" ? parsed.retryAfterSeconds : undefined
         });
       }
     }

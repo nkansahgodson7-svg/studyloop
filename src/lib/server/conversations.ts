@@ -388,16 +388,38 @@ export async function previousUserMessage(
   return row ? rowToMessage(row) : null;
 }
 
+/** Rough token estimate: ~4 characters per token is close enough for a prompt budget. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/**
+ * Keep a history message inside its token cap. Prompt budgets matter on the
+ * free Groq tier, where one oversized turn can exhaust the per-minute tokens
+ * before the answer starts.
+ */
+export function clipHistoryContent(content: string, messageTokenCap: number): string {
+  const maxChars = Math.max(4, messageTokenCap * 4);
+  if (content.length <= maxChars) {
+    return content;
+  }
+  const marker = '\n…[earlier part trimmed]';
+  return `${content.slice(0, maxChars - marker.length).trimEnd()}${marker}`;
+}
+
 /**
  * Conversational history for the prompt: messages before `beforeId`, oldest
- * first, capped by turn count and a character budget (newest kept first).
+ * first, capped by turn count and a token budget (newest kept first). The
+ * newest message is kept even when it is over budget, but clipped to
+ * `messageTokenCap` so one long answer cannot blow up the next request.
  */
 export async function historyForPrompt(
   db: Client,
   conversationId: number,
   beforeId: number | null,
   turns: number,
-  charBudget: number
+  tokenBudget: number,
+  messageTokenCap: number
 ): Promise<Array<{ role: 'user' | 'assistant'; content: string }>> {
   const limit = Math.max(1, turns) * 2;
   const result = await db.execute({
@@ -414,10 +436,11 @@ export async function historyForPrompt(
   let used = 0;
   for (const row of result.rows) {
     const role = row['role'] === 'user' ? 'user' : 'assistant';
-    const content = String(row['content']);
-    if (content.trim().length === 0) continue;
-    const next = used + content.length;
-    if (kept.length > 0 && next > charBudget) break;
+    const raw = String(row['content']);
+    if (raw.trim().length === 0) continue;
+    const content = clipHistoryContent(raw, messageTokenCap);
+    const next = used + estimateTokens(content);
+    if (kept.length > 0 && next > tokenBudget) break;
     kept.push({ role, content });
     used = next;
   }
