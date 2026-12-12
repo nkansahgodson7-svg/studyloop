@@ -88,6 +88,10 @@ exit criterion.
 - [x] Ask about something not in sources → explicit refusal — live (mitochondria ask
   over real notebook data) + mocked-model test for the deterministic refusal (97 tests,
   console clean, error/503 states verified live).
+- [x] Follow-up memory — within one conversation, send recent turns to the model
+  (currently 8 turns, capped at 6,000 characters); add regression coverage for
+  remembering a detail from two user messages ago (`chat.test.ts`). This is not
+  persistent memory across chats.
 
 ### Phase 5: Review Loop (flashcards)
 

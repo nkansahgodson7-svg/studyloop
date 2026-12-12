@@ -18,7 +18,7 @@ import {
   type ChatDeps,
   type PromptExcerpt
 } from './chat';
-import { createConversation, deleteMessagesAfter, listMessages } from './conversations';
+import { createConversation, createMessage, deleteMessagesAfter, listMessages } from './conversations';
 import { getArtifactVersion, listArtifacts, listArtifactVersions } from './artifacts';
 import { ingestTextSource } from './ingest/ingest';
 import { listQuizExams, listQuizItems } from './quiz';
@@ -287,6 +287,43 @@ describe('chat conversations', () => {
     expect(seenMessages[0]!.content).toContain('How do mitochondria produce ATP?');
     expect(seenMessages[1]!.role).toBe('assistant');
     expect(seenMessages[2]).toMatchObject({ role: 'user', content: 'And the folds?' });
+  });
+
+  it('remembers two user messages ago in the same conversation', async () => {
+    const conversation = await createConversation(db, notebookId);
+    await createMessage(db, conversation.id, { role: 'user', content: 'What is ATP?' });
+    await createMessage(db, conversation.id, { role: 'assistant', content: 'The cell energy carrier.' });
+    await createMessage(db, conversation.id, { role: 'user', content: 'Where is it made?' });
+    await createMessage(db, conversation.id, { role: 'assistant', content: 'Mostly in mitochondria.' });
+
+    let seenMessages: Array<{ role: string; content: string }> = [];
+    const res = await messagePost(
+      db,
+      makeRequest(
+        `http://x/api/chats/${conversation.id}/messages`,
+        JSON.stringify({ question: 'Why is it important?' }),
+        token
+      ),
+      String(conversation.id),
+      {
+        search: async () => [],
+        resolveLlmKey: async () => 'test-key',
+        completeStream: (_apiKey, _system, messages) => {
+          seenMessages = messages;
+          return iterOf(['[[grounding:general]] [[used:]]\n', 'It stores usable energy.']);
+        },
+        genTitle: async () => undefined
+      }
+    );
+    await readSse(res);
+
+    expect(seenMessages).toEqual([
+      { role: 'user', content: 'What is ATP?' },
+      { role: 'assistant', content: 'The cell energy carrier.' },
+      { role: 'user', content: 'Where is it made?' },
+      { role: 'assistant', content: 'Mostly in mitochondria.' },
+      { role: 'user', content: 'Why is it important?' }
+    ]);
   });
 
   it('answers from general knowledge with an explicit label', async () => {
