@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { EarlyFetch } from "@/components/EarlyFetch";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
@@ -77,6 +78,7 @@ export default function ProfilePage() {
 
   return (
     <ScreenSection className="has-tabbar">
+      <EarlyFetch urls={["/api/auth/me", "/api/me/summary"]} />
       <div className="greet">
         <div className="greet__text">
           <h1 className="h1">Profile</h1>

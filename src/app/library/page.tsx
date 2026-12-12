@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { EarlyFetch } from "@/components/EarlyFetch";
 import { LibrarySearch } from "@/components/library/LibrarySearch";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { RowSkeletonList, Skeleton } from "@/components/ui/Skeleton";
@@ -14,6 +15,7 @@ export default function LibraryPage() {
 
   return (
     <ScreenSection className="has-tabbar">
+      <EarlyFetch urls={["/api/notebooks/views"]} />
       <div className="greet">
         <div className="greet__text">
           <p className="eyebrow">

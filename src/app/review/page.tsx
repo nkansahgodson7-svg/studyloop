@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { EarlyFetch } from "@/components/EarlyFetch";
 import { DailyGoalCard } from "@/components/review/DailyGoalCard";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { RowSkeletonList, Skeleton } from "@/components/ui/Skeleton";
@@ -26,6 +27,7 @@ export default function ReviewPage() {
 
   return (
     <ScreenSection className="has-tabbar">
+      <EarlyFetch urls={["/api/me/summary", "/api/notebooks/views"]} />
       <div className="greet">
         <div className="greet__text">
           <p className="eyebrow">Spaced repetition</p>
