@@ -250,4 +250,29 @@ describe('notebook views', () => {
     const anon = await notebooksViews(db, new Request('http://x/api/notebooks/views'));
     expect(anon.status).toBe(401);
   });
+
+  it('reports the latest graded quiz per notebook', async () => {
+    const notebook = await createNotebook(db, ownerId, 'Quiz History');
+    const exam = await db.execute({
+      sql: "INSERT INTO quiz_exams (notebook_id, title) VALUES (?, 'Alkenes check')",
+      args: [notebook.id]
+    });
+    const examId = Number(exam.lastInsertRowid);
+    await db.execute({
+      sql: `INSERT INTO quiz_exam_attempts
+              (exam_id, user_id, status, answers, started_at, submitted_at, score)
+            VALUES (?, ?, 'graded', '{}', ?, ?, 0.40)`,
+      args: [examId, ownerId, '2026-11-14T10:00:00.000Z', '2026-11-14T10:05:00.000Z']
+    });
+    await db.execute({
+      sql: `INSERT INTO quiz_exam_attempts
+              (exam_id, user_id, status, answers, started_at, submitted_at, score)
+            VALUES (?, ?, 'graded', '{}', ?, ?, 0.72)`,
+      args: [examId, ownerId, '2026-11-15T10:00:00.000Z', '2026-11-15T10:10:00.000Z']
+    });
+
+    const views = await listNotebookViews(db, ownerId, new Date());
+    const view = views.find((candidate) => candidate.notebook.id === notebook.id);
+    expect(view?.lastQuiz).toMatchObject({ examId, score: 0.72, at: '2026-11-15T10:10:00.000Z' });
+  });
 });
