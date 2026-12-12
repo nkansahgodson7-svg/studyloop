@@ -482,8 +482,16 @@ export async function chatsList(
     if (notebookId === null) {
       return NextResponse.json({ error: 'unknown notebook' }, { status: 404 });
     }
-    await ownedNotebookOr404(db, user.id, notebookId);
-    return NextResponse.json(await listConversations(db, notebookId));
+    // Ownership and the list are independent: check and read in one round trip
+    // instead of making the drawer wait for the check first.
+    const [notebook, conversations] = await Promise.all([
+      ownNotebook(db, user.id, notebookId),
+      listConversations(db, notebookId)
+    ]);
+    if (!notebook) {
+      throw new HttpError(404, 'unknown notebook');
+    }
+    return NextResponse.json(conversations);
   } catch (error) {
     return errorResponse(error);
   }
@@ -516,11 +524,18 @@ export async function chatDetail(
   try {
     const user = await requireUser(db, req);
     const chatbotId = Number(chatIdRaw);
-    const conversation = await ownConversation(db, user.id, chatbotId);
+    if (!Number.isInteger(chatbotId)) {
+      return NextResponse.json({ error: 'unknown chat' }, { status: 404 });
+    }
+    // The message page is keyed by the chat id, so it can load alongside the
+    // ownership check rather than after it.
+    const [conversation, page] = await Promise.all([
+      ownConversation(db, user.id, chatbotId),
+      listMessages(db, chatbotId, { before: parseBefore(req.url) })
+    ]);
     if (!conversation) {
       return NextResponse.json({ error: 'unknown chat' }, { status: 404 });
     }
-    const page = await listMessages(db, conversation.id, { before: parseBefore(req.url) });
     return NextResponse.json({
       conversation,
       messages: page.messages,

@@ -202,6 +202,9 @@ describe('conversations', () => {
     const unknown = await chatDetail(db, req('http://x/api/chats/999999', token), '999999');
     expect(unknown.status).toBe(404);
 
+    const malformed = await chatDetail(db, req('http://x/api/chats/nope', token), 'nope');
+    expect(malformed.status).toBe(404);
+
     const foreignList = await chatsList(
       db,
       req(`http://x/api/notebooks/${notebookId}/chats`, foreignToken),
