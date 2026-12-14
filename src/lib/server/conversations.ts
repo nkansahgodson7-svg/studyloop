@@ -489,7 +489,7 @@ export async function chatsList(
       listConversations(db, notebookId)
     ]);
     if (!notebook) {
-      throw new HttpError(404, 'unknown notebook');
+      return NextResponse.json({ error: 'unknown notebook' }, { status: 404 });
     }
     return NextResponse.json(conversations);
   } catch (error) {

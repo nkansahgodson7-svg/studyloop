@@ -114,27 +114,6 @@ export async function rateLimitResponse(
   return res;
 }
 
-/** Read-only check: does not count as an attempt. */
-export async function rateLimitStatus(
-  db: Client,
-  key: string,
-  options: RateLimitOptions = {}
-): Promise<RateLimitResult> {
-  const now = options.now ?? Date.now();
-  const max = options.max ?? MAX_ATTEMPTS;
-  const result = await db.execute({
-    sql: 'SELECT count, reset_at FROM rate_limits WHERE key = ?',
-    args: [key]
-  });
-  const row = result.rows[0];
-  if (!row) return { allowed: true, retryAfterSeconds: 0 };
-  const resetAt = Number(row['reset_at']);
-  if (resetAt <= now || Number(row['count']) < max) {
-    return { allowed: true, retryAfterSeconds: 0 };
-  }
-  return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((resetAt - now) / 1000)) };
-}
-
 export async function clearRateLimit(db: Client, key: string): Promise<void> {
   await db.execute({ sql: 'DELETE FROM rate_limits WHERE key = ?', args: [key] });
 }

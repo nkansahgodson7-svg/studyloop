@@ -2,7 +2,7 @@ import type { Client } from '@libsql/client';
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
-import { isIP, type LookupFunction } from 'node:net';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
@@ -31,11 +31,8 @@ export class WebFetchError extends Error {
 // Address checks (SSRF guard)
 // ---------------------------------------------------------------------------
 
-function ipv4ToInt(ip: string): number {
-  return ip.split('.').reduce((acc, part) => (acc << 8) + Number(part), 0) >>> 0;
-}
-
-const BLOCKED_V4: Array<[string, number]> = [
+const BLOCKED = new BlockList();
+for (const [base, bits] of [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
   ['100.64.0.0', 10],
@@ -50,32 +47,30 @@ const BLOCKED_V4: Array<[string, number]> = [
   ['203.0.113.0', 24],
   ['224.0.0.0', 4],
   ['240.0.0.0', 4]
-];
+] as const) {
+  BLOCKED.addSubnet(base, bits, 'ipv4');
+}
+for (const [base, bits] of [
+  ['::', 96], // ::, ::1 and IPv4-compatible ::a.b.c.d (BlockList does not map these to v4)
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['ff00::', 8],
+  ['64:ff9b::', 96],
+  ['2001:db8::', 32],
+  ['2002::', 16] // 6to4 embeds an arbitrary IPv4 address
+] as const) {
+  BLOCKED.addSubnet(base, bits, 'ipv6');
+}
 
-/** True for loopback, private, link-local, CGNAT, multicast and reserved addresses. */
+/**
+ * True for loopback, private, link-local, CGNAT, multicast and reserved
+ * addresses, and for anything that is not an IP. IPv4-mapped ::ffff:a.b.c.d
+ * (in either notation) is judged by BlockList as the embedded IPv4 address.
+ */
 export function isBlockedAddress(address: string): boolean {
   const version = isIP(address);
-  if (version === 4) {
-    const value = ipv4ToInt(address);
-    return BLOCKED_V4.some(([base, bits]) => {
-      const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
-      return (value & mask) === (ipv4ToInt(base) & mask);
-    });
-  }
-  if (version === 6) {
-    const lower = address.toLowerCase();
-    // IPv4-mapped / -compatible addresses: judge the embedded IPv4 address.
-    const mapped = lower.match(/^(?:0*:)*(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isBlockedAddress(mapped[1]!);
-    if (lower === '::' || lower === '::1') return true;
-    const first = parseInt(lower.split(':')[0] || '0', 16);
-    if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
-    if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link local
-    if ((first & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-    if (lower.startsWith('64:ff9b:') || lower.startsWith('2001:db8:')) return true;
-    return false;
-  }
-  return true;
+  if (version === 0) return true;
+  return BLOCKED.check(address, version === 4 ? 'ipv4' : 'ipv6');
 }
 
 /**

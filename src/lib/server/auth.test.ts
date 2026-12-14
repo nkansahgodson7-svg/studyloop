@@ -225,6 +225,41 @@ describe('login route', () => {
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
   });
 
+  it('counts parallel wrong guesses before the password check', async () => {
+    await createUser(db, {
+      email: 'parallel@test.local',
+      passwordHash: await hashPassword(PASSWORD),
+      role: 'user'
+    });
+    const attempt = (password: string, i: number) =>
+      login(db, new Request('http://x/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': `203.0.113.${i + 1}` },
+        body: JSON.stringify({ email: 'parallel@test.local', password })
+      }));
+
+    const statuses = (await Promise.all(Array.from({ length: 15 }, (_, i) => attempt('wrong-password', i))))
+      .map((res) => res.status);
+    expect(statuses.filter((s) => s === 401)).toHaveLength(10);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+  });
+
+  it('still lets the right password in after fewer failures than the cap', async () => {
+    await createUser(db, {
+      email: 'fewfails@test.local',
+      passwordHash: await hashPassword(PASSWORD),
+      role: 'user'
+    });
+    const attempt = (password: string) =>
+      login(db, new Request('http://x/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.200' },
+        body: JSON.stringify({ email: 'fewfails@test.local', password })
+      }));
+    for (let i = 0; i < 9; i++) expect((await attempt('wrong-password')).status).toBe(401);
+    expect((await attempt(PASSWORD)).status).toBe(200);
+  });
+
   it('does not let one locked account affect another account', async () => {
     const res = await login(db, new Request('http://x/api/auth/login', {
       method: 'POST',

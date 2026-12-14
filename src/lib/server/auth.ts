@@ -2,7 +2,7 @@ import type { Client } from '@libsql/client';
 import { type } from 'arktype';
 import { NextResponse } from 'next/server';
 import { hashPassword, needsRehash, verifyPassword, verifySecret } from './crypto';
-import { clearRateLimit, clientIp, rateLimit, rateLimitStatus } from './ratelimit';
+import { clearRateLimit, clientIp, rateLimit } from './ratelimit';
 import { isSignedSessionCookie, signSessionCookie, verifySessionCookie } from './session-cookie';
 import { MIN_PASSWORD_LENGTH } from '../password';
 import { sourceFilesEnabled } from './source-files';
@@ -209,11 +209,13 @@ export async function login(db: Client, req: Request): Promise<NextResponse> {
   const ip = clientIp(req);
   const accountKey = `login:acct:${email.toLowerCase()}`;
   const ipKey = `login:ip:${ip}`;
-  const accountGate = await rateLimitStatus(db, accountKey, { max: LOGIN_MAX_PER_ACCOUNT });
+  // Count the attempt before the slow password check so parallel guesses
+  // cannot all pass the gate; a correct login resets the account budget.
+  const accountGate = await rateLimit(db, accountKey, { max: LOGIN_MAX_PER_ACCOUNT });
   if (!accountGate.allowed) {
     return tooManyAttempts(accountGate.retryAfterSeconds);
   }
-  const ipGate = await rateLimitStatus(db, ipKey, { max: LOGIN_MAX_PER_IP });
+  const ipGate = await rateLimit(db, ipKey, { max: LOGIN_MAX_PER_IP });
   if (!ipGate.allowed) {
     return tooManyAttempts(ipGate.retryAfterSeconds);
   }
@@ -228,9 +230,6 @@ export async function login(db: Client, req: Request): Promise<NextResponse> {
     valid = false;
   }
   if (!user || !valid) {
-    // Only failures count toward the limits; a correct login resets them.
-    await rateLimit(db, accountKey, { max: LOGIN_MAX_PER_ACCOUNT });
-    await rateLimit(db, ipKey, { max: LOGIN_MAX_PER_IP });
     // A disabled account gets the same answer whether or not the password was
     // right; otherwise the response reveals password correctness.
     if (user?.disabled) {

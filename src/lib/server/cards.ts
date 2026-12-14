@@ -292,15 +292,20 @@ export async function gradeCard(
   });
   const graded = applyGrade(current, rating, now);
   const columns = toReviewColumns(graded);
-  await db.execute({
-    sql: `UPDATE reviews SET due = ?, stability = ?, difficulty = ?, reps = ?, lapses = ?, state = ?, last_graded = ?, fsrs_meta = ?
-          WHERE card_id = ?`,
-    args: [columns.due, columns.stability, columns.difficulty, columns.reps, columns.lapses, columns.state, columns.last_graded, columns.fsrs_meta, cardId]
-  });
-  await db.execute({
-    sql: 'INSERT INTO review_log (card_id, rating, graded_at) VALUES (?, ?, ?)',
-    args: [cardId, rating, now.toISOString()]
-  });
+  await db.batch(
+    [
+      {
+        sql: `UPDATE reviews SET due = ?, stability = ?, difficulty = ?, reps = ?, lapses = ?, state = ?, last_graded = ?, fsrs_meta = ?
+              WHERE card_id = ?`,
+        args: [columns.due, columns.stability, columns.difficulty, columns.reps, columns.lapses, columns.state, columns.last_graded, columns.fsrs_meta, cardId]
+      },
+      {
+        sql: 'INSERT INTO review_log (card_id, rating, graded_at) VALUES (?, ?, ?)',
+        args: [cardId, rating, now.toISOString()]
+      }
+    ],
+    'write'
+  );
   return {
     cardId,
     due: graded.due,
