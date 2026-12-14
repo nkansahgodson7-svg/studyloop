@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { type } from 'arktype';
 
 /**
  * Generative UI specs. The model picks WHAT to show by writing one fenced
@@ -7,146 +7,158 @@ import { z } from 'zod';
  * No React in this file: the chat route imports it for the prompt.
  */
 
-const text = (max = 400) => z.string().trim().min(1).max(max);
+const trimmed = type('string.trim');
+// Trimmed, then 1..max characters (string length bounds apply to the output of the trim).
+const text = (max = 400) => trimmed.to(`1 <= string <= ${max}`);
+const optionalText = (max: number) => trimmed.to(`string <= ${max}`);
+// JSON.parse turns 1e999 into Infinity, so finiteness is a real check.
+const finite = type('number').narrow((n) => Number.isFinite(n));
 const head = {
-  title: text(80).optional(),
-  caption: text(240).optional()
-};
+  'title?': text(80),
+  'caption?': text(240)
+} as const;
 
-const binarySearch = z
-  .object({
-    type: z.literal('binary-search'),
-    ...head,
-    array: z.array(z.number().finite().min(-9999).max(9999)).min(1).max(15),
-    target: z.number().finite()
-  })
-  .refine((s) => s.array.every((v, i) => i === 0 || (s.array[i - 1] as number) <= v), {
-    message: 'array must be sorted ascending'
-  });
+const fail = (ctx: { reject: (input: { message: string }) => false }, message: string) =>
+  ctx.reject({ message });
 
-const steps = z.object({
-  type: z.literal('steps'),
+const binarySearch = type({
+  type: "'binary-search'",
   ...head,
-  steps: z
-    .array(z.object({ title: text(100), body: text(500).optional(), math: text(200).optional() }))
-    .min(2)
-    .max(10)
-});
+  array: type('-9999 <= number <= 9999').array().atLeastLength(1).atMostLength(15),
+  target: finite
+}).narrow((s, ctx) =>
+  s.array.every((v, i) => i === 0 || (s.array[i - 1] as number) <= v) ||
+  fail(ctx, 'array must be sorted ascending')
+);
 
-const quiz = z
-  .object({
-    type: z.literal('quiz'),
-    ...head,
-    question: text(300),
-    options: z.array(text(160)).min(2).max(5),
-    answer: z.number().int().min(0),
-    explanation: text(500)
-  })
-  .refine((s) => s.answer < s.options.length, { message: 'answer must index an option' });
-
-const compare = z
-  .object({
-    type: z.literal('compare'),
-    ...head,
-    // The first column labels the rows, so its header may be blank.
-    columns: z.array(z.string().trim().max(40)).min(2).max(5),
-    rows: z.array(z.array(text(200))).min(1).max(10)
-  })
-  .refine((s) => s.columns.slice(1).every((c) => c.length > 0), { message: 'columns after the first need a header' })
-  .refine((s) => s.rows.every((row) => row.length === s.columns.length), {
-    message: 'every row needs one cell per column'
-  });
-
-const param = z.object({
-  name: z.string().regex(/^[a-z]$/, 'single lowercase letter'),
-  label: text(40).optional(),
-  min: z.number().finite(),
-  max: z.number().finite(),
-  step: z.number().positive().optional(),
-  value: z.number().finite()
-});
-
-const plot = z
-  .object({
-    type: z.literal('plot'),
-    ...head,
-    expr: z.string().trim().min(1).max(120),
-    params: z.array(param).max(3).default([]),
-    x: z.tuple([z.number().finite(), z.number().finite()]).default([-10, 10]),
-    y: z.tuple([z.number().finite(), z.number().finite()]).optional()
-  })
-  .refine((s) => s.x[0] < s.x[1] && (!s.y || s.y[0] < s.y[1]), { message: 'ranges must be [min, max]' })
-  .refine((s) => s.params.every((p) => p.min < p.max && p.value >= p.min && p.value <= p.max && p.name !== 'x' && p.name !== 'e'), {
-    message: 'each param needs min < value < max and a name other than x or e'
-  });
-
-const chart = z
-  .object({
-    type: z.literal('chart'),
-    ...head,
-    kind: z.enum(['bar', 'line']),
-    labels: z.array(text(24)).min(2).max(24),
-    series: z.array(z.object({ name: text(30), values: z.array(z.number().finite()) })).min(1).max(3),
-    unit: z.string().trim().max(12).optional()
-  })
-  .refine((s) => s.series.every((x) => x.values.length === s.labels.length), {
-    message: 'each series needs one value per label'
-  });
-
-const timeline = z.object({
-  type: z.literal('timeline'),
+const steps = type({
+  type: "'steps'",
   ...head,
-  events: z.array(z.object({ when: text(30), title: text(100), body: text(300).optional() })).min(2).max(10)
+  steps: type({ title: text(100), 'body?': text(500), 'math?': text(200) })
+    .array()
+    .atLeastLength(2)
+    .atMostLength(10)
 });
 
-const flow = z
-  .object({
-    type: z.literal('flow'),
-    ...head,
-    nodes: z.array(z.object({ id: z.string().trim().min(1).max(24), label: text(60) })).min(2).max(12),
-    edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().trim().max(24).optional() })).max(20)
-  })
-  .refine(
-    (s) => {
-      const ids = new Set(s.nodes.map((n) => n.id));
-      return ids.size === s.nodes.length && s.edges.every((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to);
-    },
-    { message: 'node ids must be unique and edges must join two different known nodes' }
+const quiz = type({
+  type: "'quiz'",
+  ...head,
+  question: text(300),
+  options: text(160).array().atLeastLength(2).atMostLength(5),
+  answer: 'number.integer >= 0',
+  explanation: text(500)
+}).narrow((s, ctx) => s.answer < s.options.length || fail(ctx, 'answer must index an option'));
+
+const compare = type({
+  type: "'compare'",
+  ...head,
+  // The first column labels the rows, so its header may be blank.
+  columns: optionalText(40).array().atLeastLength(2).atMostLength(5),
+  rows: text(200).array().array().atLeastLength(1).atMostLength(10)
+})
+  .narrow((s, ctx) =>
+    s.columns.slice(1).every((c) => c.length > 0) || fail(ctx, 'columns after the first need a header')
+  )
+  .narrow((s, ctx) =>
+    s.rows.every((row) => row.length === s.columns.length) || fail(ctx, 'every row needs one cell per column')
   );
 
-const tabs = z.object({
-  type: z.literal('tabs'),
-  ...head,
-  tabs: z.array(z.object({ label: text(30), body: text(800) })).min(2).max(5)
+const param = type({
+  name: type(/^[a-z]$/).configure({ message: 'single lowercase letter' }),
+  'label?': text(40),
+  min: finite,
+  max: finite,
+  'step?': 'number > 0',
+  value: finite
 });
 
-const accordion = z.object({
-  type: z.literal('accordion'),
+const range = type([finite, finite]);
+
+const plot = type({
+  type: "'plot'",
   ...head,
-  items: z.array(z.object({ title: text(120), body: text(800) })).min(1).max(8)
+  expr: trimmed.to('1 <= string <= 120'),
+  params: [param.array().atMostLength(3), '=', () => []],
+  x: [range, '=', () => [-10, 10] as [number, number]],
+  'y?': range
+})
+  .narrow((s, ctx) =>
+    (s.x[0] < s.x[1] && (!s.y || s.y[0] < s.y[1])) || fail(ctx, 'ranges must be [min, max]')
+  )
+  .narrow((s, ctx) =>
+    s.params.every(
+      (p) => p.min < p.max && p.value >= p.min && p.value <= p.max && p.name !== 'x' && p.name !== 'e'
+    ) || fail(ctx, 'each param needs min < value < max and a name other than x or e')
+  );
+
+const chart = type({
+  type: "'chart'",
+  ...head,
+  kind: "'bar' | 'line'",
+  labels: text(24).array().atLeastLength(2).atMostLength(24),
+  series: type({ name: text(30), values: finite.array() }).array().atLeastLength(1).atMostLength(3),
+  'unit?': optionalText(12)
+}).narrow((s, ctx) =>
+  s.series.every((x) => x.values.length === s.labels.length) || fail(ctx, 'each series needs one value per label')
+);
+
+const timeline = type({
+  type: "'timeline'",
+  ...head,
+  events: type({ when: text(30), title: text(100), 'body?': text(300) }).array().atLeastLength(2).atMostLength(10)
 });
 
-const codeTrace = z
-  .object({
-    type: z.literal('code-trace'),
-    ...head,
-    language: z.string().trim().max(20).default('code'),
-    code: z.string().min(1).max(1500),
-    steps: z
-      .array(
-        z.object({
-          line: z.number().int().min(1),
-          note: text(300),
-          vars: z.record(z.string().max(20), z.union([z.string().max(40), z.number(), z.boolean()])).optional()
-        })
-      )
-      .min(1)
-      .max(30)
+const flow = type({
+  type: "'flow'",
+  ...head,
+  nodes: type({ id: trimmed.to('1 <= string <= 24'), label: text(60) }).array().atLeastLength(2).atMostLength(12),
+  edges: type({ from: 'string', to: 'string', 'label?': optionalText(24) }).array().atMostLength(20)
+}).narrow((s, ctx) => {
+  const ids = new Set(s.nodes.map((n) => n.id));
+  return (
+    (ids.size === s.nodes.length && s.edges.every((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to)) ||
+    fail(ctx, 'node ids must be unique and edges must join two different known nodes')
+  );
+});
+
+const tabs = type({
+  type: "'tabs'",
+  ...head,
+  tabs: type({ label: text(30), body: text(800) }).array().atLeastLength(2).atMostLength(5)
+});
+
+const accordion = type({
+  type: "'accordion'",
+  ...head,
+  items: type({ title: text(120), body: text(800) }).array().atLeastLength(1).atMostLength(8)
+});
+
+const codeTrace = type({
+  type: "'code-trace'",
+  ...head,
+  language: [optionalText(20), '=', () => 'code'],
+  code: '1 <= string <= 1500',
+  steps: type({
+    line: 'number.integer >= 1',
+    note: text(300),
+    'vars?': type({ '[string]': type('string <= 40').or('number').or('boolean') })
   })
-  .refine((s) => s.code.split('\n').length <= 40, { message: 'at most 40 lines of code' })
-  .refine((s) => s.steps.every((st) => st.line <= s.code.split('\n').length), { message: 'step line out of range' });
+    .array()
+    .atLeastLength(1)
+    .atMostLength(30)
+})
+  .narrow((s, ctx) => s.code.split('\n').length <= 40 || fail(ctx, 'at most 40 lines of code'))
+  .narrow(
+    (s, ctx) =>
+      s.steps.every((st) => st.line <= s.code.split('\n').length) || fail(ctx, 'step line out of range')
+  )
+  .narrow(
+    (s, ctx) =>
+      s.steps.every((st) => !st.vars || Object.keys(st.vars).every((k) => k.length <= 20)) ||
+      fail(ctx, 'variable names are at most 20 characters')
+  );
 
-export const UiSpecSchema = z.union([
+export const UiSpecSchema = type.or(
   binarySearch,
   steps,
   quiz,
@@ -158,9 +170,9 @@ export const UiSpecSchema = z.union([
   tabs,
   accordion,
   codeTrace
-]);
+);
 
-export type UiSpec = z.infer<typeof UiSpecSchema>;
+export type UiSpec = typeof UiSpecSchema.infer;
 export type SpecOf<T extends UiSpec['type']> = Extract<UiSpec, { type: T }>;
 
 export type ParsedSpec = { ok: true; spec: UiSpec } | { ok: false; error: string };
@@ -173,16 +185,15 @@ export function parseUiSpec(source: string): ParsedSpec {
   } catch {
     return { ok: false, error: 'The visual description is not valid JSON.' };
   }
-  const type = (json as { type?: unknown } | null)?.type;
-  if (typeof type !== 'string' || !UI_TYPES.includes(type as UiSpec['type'])) {
-    return { ok: false, error: `Unknown visual type${typeof type === 'string' ? ` "${type.slice(0, 30)}"` : ''}.` };
+  const kind = (json as { type?: unknown } | null)?.type;
+  if (typeof kind !== 'string' || !UI_TYPES.includes(kind as UiSpec['type'])) {
+    return { ok: false, error: `Unknown visual type${typeof kind === 'string' ? ` "${kind.slice(0, 30)}"` : ''}.` };
   }
-  const result = UiSpecSchema.safeParse(json);
-  if (!result.success) {
-    const issue = result.error.issues.find((i) => i.code !== 'invalid_union') ?? result.error.issues[0];
-    return { ok: false, error: `Invalid ${type} visual: ${issue?.message ?? 'bad shape'}.` };
+  const result = UiSpecSchema(json);
+  if (result instanceof type.errors) {
+    return { ok: false, error: `Invalid ${kind} visual: ${result[0]?.message ?? 'bad shape'}.` };
   }
-  return { ok: true, spec: result.data };
+  return { ok: true, spec: result };
 }
 
 /**

@@ -55,6 +55,14 @@ describe('address checks', () => {
     expect(parsePublicUrl('https://en.wikipedia.org/wiki/Photosynthesis').hostname).toBe('en.wikipedia.org');
   });
 
+  it('rejects IPv4 addresses embedded in IPv6 literals', () => {
+    // The URL parser rewrites [::ffff:127.0.0.1] to [::ffff:7f00:1].
+    for (const bad of ['http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[::127.0.0.1]/', 'http://[2002:7f00:1::]/']) {
+      expect(() => parsePublicUrl(bad), bad).toThrow();
+    }
+    expect(parsePublicUrl('http://93.184.216.34/').hostname).toBe('93.184.216.34');
+  });
+
   it('refuses hosts that resolve to private addresses at connect time', async () => {
     // fetchPublicPage is called directly, skipping parsePublicUrl, so these
     // are refused by the request itself: `localhost` by the DNS guard at

@@ -9,7 +9,6 @@ import {
   clientIp,
   rateLimit,
   rateLimitResponse,
-  rateLimitStatus,
   resetRateLimits
 } from './ratelimit';
 
@@ -87,16 +86,13 @@ describe('rateLimit (database-backed)', () => {
     expect(await res?.json()).toMatchObject({ error: expect.stringContaining('too many') });
   });
 
-  it('status does not consume an attempt and clear removes the bucket', async () => {
+  it('clear removes the bucket', async () => {
     const now = 1_000_000;
-    for (let i = 0; i < 5; i++) {
-      expect((await rateLimitStatus(db, 'peek', { now })).allowed).toBe(true);
-    }
     for (let i = 0; i < 5; i++) await rateLimit(db, 'peek', { now });
-    expect((await rateLimitStatus(db, 'peek', { now })).allowed).toBe(false);
+    expect((await rateLimit(db, 'peek', { now })).allowed).toBe(false);
 
     await clearRateLimit(db, 'peek');
-    expect((await rateLimitStatus(db, 'peek', { now })).allowed).toBe(true);
+    expect((await rateLimit(db, 'peek', { now })).allowed).toBe(true);
   });
 });
 

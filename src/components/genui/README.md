@@ -3,7 +3,7 @@
 The tutor decides **what** to show; this folder decides **how** it looks and behaves.
 
 ```
-model answer ─▶ ```ui {json}``` ─▶ parseUiSpec (zod, src/lib/genui/schema.ts)
+model answer ─▶ ```ui {json}``` ─▶ parseUiSpec (arktype, src/lib/genui/schema.ts)
              ─▶ REGISTRY[type] (GenUiBlock.tsx) ─▶ component built from primitives.tsx
 ```
 
@@ -31,7 +31,7 @@ Two traps inside chat:
 
 ## Adding a component
 
-1. **Schema:** add a zod schema with limits to `src/lib/genui/schema.ts`, add it to the union and `UI_TYPES`, and add **one** prompt line to `GENUI_PROMPT`. The prompt shares a small tokens-per-minute budget.
+1. **Schema:** add an arktype schema with limits to `src/lib/genui/schema.ts`, add it to the union and `UI_TYPES`, and add **one** prompt line to `GENUI_PROMPT`. The prompt shares a small tokens-per-minute budget.
 2. **Component:** write `X.tsx` on the primitives and register it in `GenUiBlock.tsx`.
 3. **Fixture:** add one to `fixtures.ts`, plus edge cases. They render at `/dev/genui` (dev only, 404 in production) and are validated by the tests.
 4. **Tests:** cover any logic (engines, layouts, parsers) in `src/lib/genui/genui.test.ts`.
