@@ -177,7 +177,9 @@ async function setSessionCookie(
 // and an attacker rotating it must not get a fresh budget per guess. The
 // trade-off is that someone can lock a known email out for one window.
 const LOGIN_MAX_PER_ACCOUNT = 10;
-const LOGIN_MAX_PER_IP = 30;
+// Counts every attempt, successful or not, so it is generous for shared (NAT) addresses;
+// the per-account cap is what limits password guessing.
+const LOGIN_MAX_PER_IP = 100;
 
 function tooManyAttempts(retryAfterSeconds: number): NextResponse {
   const res = NextResponse.json(
