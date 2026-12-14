@@ -1,6 +1,6 @@
 # StudyLoop — Design System
 
-Version 1.0 · October 2026 · Covers the mobile companion mockup in `frontend/`
+Version 1.0 · October 2026 · Covers the mobile companion mockup in `frontend/` (since removed; see git history)
 
 ---
 

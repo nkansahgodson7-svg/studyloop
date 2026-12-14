@@ -73,7 +73,6 @@ src/components/   Shared UI
 src/lib/server/   Server logic: auth, chat, cards, quizzes, FSRS, ingest, migrations
 src/lib/pdf, ppt/ Source parsing
 e2e/              Playwright tests
-frontend/         Original static UI mockup (design reference, not served)
 docs/spec.md      Product spec
 docs/design.md    Design system
 docs/plans/       Feature plans and specs

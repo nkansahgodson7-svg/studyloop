@@ -1,4 +1,4 @@
-// Route depth map mirrors frontend/app.js parseRoute depths:
+// Route depth map (ported from the old frontend/ mockup's parseRoute, removed; see git history):
 // login 0 · tabs 1 · notebook 2 · session 3. Direction is depth compare.
 
 export type NavDirection = "push" | "pop" | "fade" | "none";
