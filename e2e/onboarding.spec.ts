@@ -117,6 +117,13 @@ test.describe('Onboarding', () => {
       await expect(progress).toHaveAttribute('aria-valuenow', '3');
       await expect(page.getByLabel('Groq API key')).toHaveAttribute('type', 'password');
 
+      await expect(page.locator('.onboard__stepname')).toContainText('Last step');
+      await expect(page.locator('details.onboard__how')).not.toHaveAttribute('open', '');
+      for (const name of ['Paste', 'Show API key', 'Back']) {
+        const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
       await page.getByRole('button', { name: 'Show API key' }).click();
       await expect(page.getByLabel('Groq API key')).toHaveAttribute('type', 'text');
 
@@ -127,8 +134,7 @@ test.describe('Onboarding', () => {
 
       await page.getByRole('button', { name: 'I’ll connect it later' }).click();
 
-      await expect(page.getByRole('heading', { name: 'Ready to study.' })).toBeVisible();
-      await expect(page.getByText('Biology 101')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Biology 101 is ready.' })).toBeVisible();
       await expect(page.getByText('Not connected yet')).toBeVisible();
 
       await page.getByRole('button', { name: /Add my first source/ }).click();
