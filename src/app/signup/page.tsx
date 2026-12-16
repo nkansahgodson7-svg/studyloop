@@ -133,7 +133,7 @@ export default function SignupPage() {
           <p className="form-error" role="alert" hidden={error === null}>
             {error ?? ""}
           </p>
-          <button className="btn btn--primary btn--block" type="submit" disabled={submitting} aria-busy={submitting}>
+          <button className="btn btn--primary btn--lg btn--block" type="submit" disabled={submitting} aria-busy={submitting}>
             {submitting ? (
               <>
                 <span className="spinner" /> Creating account…

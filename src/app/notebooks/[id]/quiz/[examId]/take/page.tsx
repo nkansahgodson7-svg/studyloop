@@ -180,7 +180,7 @@ export default function QuizTakePage() {
         }
         foot={
           <>
-            <button className="btn btn--primary btn--block" type="button" onClick={() => void submit()}>
+            <button className="btn btn--primary btn--lg btn--block" type="button" onClick={() => void submit()}>
               Submit exam
             </button>
             <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={() => sheet.close()}>
@@ -311,11 +311,9 @@ export default function QuizTakePage() {
             <span className="tiny muted">
               Question {index + 1} of {items.length}
             </span>
-            {remaining != null ? (
-              <span className="tiny muted">
-                {answered} answered · {unanswered} left
-              </span>
-            ) : null}
+            <span className="tiny muted">
+              {answered} answered · {unanswered} unanswered
+            </span>
           </div>
         </div>
 
@@ -394,9 +392,9 @@ export default function QuizTakePage() {
           </div>
         </div>
 
-        <div className="hstack" style={{ gap: 10 }}>
+        <div className="hstack action-bar" style={{ gap: 10, display: "flex" }}>
           <button
-            className="btn btn--secondary"
+            className="btn btn--secondary btn--lg"
             type="button"
             onClick={() => setIndex((prev) => Math.max(0, prev - 1))}
             disabled={index === 0 || busy}
@@ -405,7 +403,7 @@ export default function QuizTakePage() {
           </button>
           {index < items.length - 1 ? (
             <button
-              className="btn btn--primary grow"
+              className="btn btn--primary btn--lg grow"
               type="button"
               onClick={() => setIndex((prev) => Math.min(items.length - 1, prev + 1))}
               disabled={busy}
@@ -413,7 +411,7 @@ export default function QuizTakePage() {
               Next <Icon name="arrow" size={16} />
             </button>
           ) : (
-            <button className="btn btn--primary grow" type="button" onClick={confirmSubmit} disabled={busy}>
+            <button className="btn btn--primary btn--lg grow" type="button" onClick={confirmSubmit} disabled={busy}>
               {busy ? (
                 <>
                   <span className="spinner" /> Grading…

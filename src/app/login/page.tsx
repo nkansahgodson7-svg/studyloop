@@ -120,7 +120,7 @@ export default function LoginPage() {
             {error ?? ""}
           </p>
           <button
-            className="btn btn--primary btn--block"
+            className="btn btn--primary btn--lg btn--block"
             type="submit"
             id="loginBtn"
             disabled={submitting}

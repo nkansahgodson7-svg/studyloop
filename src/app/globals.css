@@ -7775,3 +7775,23 @@ svg.avatar {
 @media (prefers-reduced-motion: reduce) {
   .ring__bar { animation: none; }
 }
+
+/* Flow CTAs inside sheets sit in the thumb zone at full size. */
+.sheet__foot .btn--primary {
+  height: 52px;
+  font-size: 16px;
+}
+
+.msg__actions button {
+  width: 44px;
+  height: 44px;
+}
+
+.msg__actions {
+  min-height: 44px;
+  margin-block: 0;
+}
+
+.nb-tabs button {
+  min-height: 44px;
+}
