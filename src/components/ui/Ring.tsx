@@ -30,6 +30,7 @@ export function Ring({
           strokeWidth={stroke}
           strokeDasharray={circumference.toFixed(1)}
           strokeDashoffset={offset.toFixed(1)}
+          style={{ "--ring-c": circumference.toFixed(1) } as React.CSSProperties}
         />
       </svg>
       <span className="ring__value">

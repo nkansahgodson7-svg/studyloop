@@ -7709,3 +7709,69 @@ svg.avatar {
   overflow: hidden;
   background: none;
 }
+
+
+/* ---- UX laws: shared primitives ---- */
+.action-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--paper) 78%, transparent);
+}
+
+.session-top__left {
+  min-width: 44px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.session-top__cue {
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+/* Good is the default answer: loudest. Hard/Easy stay neutral. */
+.grade--good {
+  --tone: var(--brand);
+  color: var(--on-dark);
+}
+
+.grade--good small,
+.grade--good .grade__key {
+  color: var(--on-dark);
+}
+
+.grade--hard,
+.grade--easy {
+  --tone: var(--surface-2);
+}
+
+.goal-card--met .ring__bar {
+  stroke: var(--highlight);
+}
+
+.goal-card--met .eyebrow {
+  color: var(--brand-ink);
+}
+
+.goal-card__edit {
+  min-height: 44px;
+}
+
+.ring__bar {
+  animation: ringFill 0.8s var(--ease-out) both;
+}
+
+@keyframes ringFill {
+  from { stroke-dashoffset: var(--ring-c); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring__bar { animation: none; }
+}

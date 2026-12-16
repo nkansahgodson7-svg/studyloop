@@ -59,7 +59,7 @@ export function DailyGoalCard() {
       <Ring pct={done / goal} size={76} stroke={7} light value={String(done)} label={`of ${goal}`} />
       <div className="goal-card__main">
         <div className="goal-card__head">
-          <p className="eyebrow">{met ? "Goal reached" : "Today"}</p>
+          <p className="eyebrow">{met ? "Goal reached ✓" : `${goal - done} to go`}</p>
           <span
             className={`chip ${summary.streakAtRisk ? "chip--accent" : "chip--brand"}`}
             title={streakLine(summary)}
@@ -69,8 +69,8 @@ export function DailyGoalCard() {
         </div>
         <p className="goal-card__line">
           {met
-            ? `Nice — ${plural(done, "card")} reviewed today.`
-            : `${plural(goal - done, "card")} to go. ${streakLine(summary)}`}
+            ? `Goal met — ${plural(done, "card")} reviewed today.`
+            : `${done} of ${goal} done. ${streakLine(summary)}`}
         </p>
         <div className="goal-week" aria-label="Cards reviewed in the last seven days">
           {summary.week.map((day, index) => {
@@ -112,6 +112,9 @@ export function DailyGoalSheet({ current }: { current: number }) {
   async function choose(goal: number) {
     if (saving !== null) return;
     setSaving(goal);
+    // Optimistic: show the new goal at once; roll back if the save fails.
+    const cached = summaryCache.get();
+    if (cached) summaryCache.set({ ...cached, dailyGoal: goal });
     try {
       const res = await fetch("/api/me/goal", {
         method: "PUT",
@@ -119,12 +122,11 @@ export function DailyGoalSheet({ current }: { current: number }) {
         body: JSON.stringify({ dailyGoal: goal })
       });
       if (!res.ok) throw new Error(`goal save failed: ${res.status}`);
-      const cached = summaryCache.get();
-      if (cached) summaryCache.set({ ...cached, dailyGoal: goal });
       toast(`Daily goal set to ${goal} cards`);
       close();
     } catch {
-      toast("Could not save your goal. Try again.");
+      if (cached) summaryCache.set(cached);
+      toast("Couldn't save your goal. Check your connection and try again.");
       setSaving(null);
     }
   }
