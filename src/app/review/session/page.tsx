@@ -473,6 +473,14 @@ function ReviewSession() {
   const done = session.finished ? total : Math.min(session.index, total);
   const pct = total ? Math.round((done / total) * 100) : 0;
   const entry = session.queue[session.index] ?? null;
+  const milestone =
+    session.finished || total < 4
+      ? null
+      : session.index === total - 1
+        ? "Last card"
+        : session.index === Math.ceil(total / 2)
+          ? "Halfway there"
+          : null;
 
   function header(label: string) {
     return (
@@ -493,9 +501,12 @@ function ReviewSession() {
           </div>
           <p className="session-top__count">
             {session && session.finished ? `${total} of ${total}` : `${Math.min((session?.index ?? 0) + 1, total)} of ${total}`} · {label}
+            {milestone ? <b className="session-top__cue"> · {milestone}</b> : null}
           </p>
         </div>
-        <span style={{ width: 44 }} aria-hidden="true" />
+        <span className="session-top__left" aria-live="polite">
+          {session?.finished ? "Done" : `${total - (session?.index ?? 0)} left`}
+        </span>
       </div>
     );
   }
@@ -504,12 +515,13 @@ function ReviewSession() {
     const again = session.grades.again;
     const solid = session.grades.good + session.grades.easy;
     const accuracy = session.reviewed ? Math.round((solid / session.reviewed) * 100) : 0;
+    const headline = accuracy >= 80 ? "Loop closed — strong run." : accuracy >= 50 ? "Loop closed." : "Loop closed — tough ones are coming back.";
     return (
       <ScreenSection className="screen--fixed">
         {header(session.label)}
         <div className="summary">
           <Ring size={132} stroke={8} light pct={1} value={String(session.reviewed)} label="reviewed" />
-          <h1 className="h1">Loop closed.</h1>
+          <h1 className="h1">{headline}</h1>
           <p className="muted small text-pretty" style={{ maxWidth: 280 }}>
             Every card has a next due date. Come back tomorrow to keep the streak alive.
           </p>
@@ -528,12 +540,14 @@ function ReviewSession() {
             </div>
           </div>
           {again ? <p className="tiny muted">{plural(again, "card")} marked Again will return in 10 minutes.</p> : null}
-          <Link className="btn btn--primary btn--block" href="/">
-            Back to today
-          </Link>
-          <Link className="btn btn--ghost btn--sm btn--block" href="/review">
-            Review hub
-          </Link>
+          <div className="action-bar">
+            <Link className="btn btn--primary btn--lg btn--block" href="/">
+              Back to today
+            </Link>
+            <Link className="btn btn--ghost btn--sm btn--block" href="/review">
+              Review hub
+            </Link>
+          </div>
         </div>
       </ScreenSection>
     );

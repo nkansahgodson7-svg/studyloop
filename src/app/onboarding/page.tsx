@@ -19,9 +19,7 @@ const STARTER_NOTEBOOKS = [
   "Biology 101",
   "Organic Chemistry",
   "World History",
-  "Calculus II",
-  "Psychology",
-  "Computer Science"
+  "Calculus II"
 ];
 
 const BENEFITS = [
@@ -82,37 +80,38 @@ export default function OnboardingPage() {
     let active = true;
 
     async function boot() {
-      try {
-        const user = await meCache.load({ force: true });
-        if (!active) return;
+      // Fire both requests together so setup opens after one round trip, not two.
+      const [me, list] = await Promise.allSettled([
+        meCache.load({ force: true }),
+        getJson<Notebook[]>("/api/notebooks")
+      ]);
+      if (!active) return;
+
+      if (me.status === "fulfilled") {
         // Nothing to onboard if a key is already connected.
-        if (user.hasPersonalKey) {
+        if (me.value.hasPersonalKey) {
           router.replace("/");
           return;
         }
-      } catch (cause) {
-        if (!active) return;
-        const redirect = authRedirectFor(cause);
+      } else {
+        const redirect = authRedirectFor(me.reason);
         if (redirect) {
           router.replace(redirect);
           return;
         }
       }
 
-      try {
-        const notebooks = await getJson<Notebook[]>("/api/notebooks");
-        if (!active) return;
-        setHasNotebooks(notebooks.length > 0);
-        if (notebooks.length === 0) {
+      if (list.status === "fulfilled") {
+        setHasNotebooks(list.value.length > 0);
+        if (list.value.length === 0) {
           const draft = savedTitle();
           if (draft) setTitle(draft);
         }
-      } catch {
+      } else {
         // If we cannot check, assume notebooks exist so we never create a duplicate.
-        if (active) setHasNotebooks(true);
-      } finally {
-        if (active) setChecked(true);
+        setHasNotebooks(true);
       }
+      setChecked(true);
     }
 
     void boot();
@@ -142,6 +141,9 @@ export default function OnboardingPage() {
   const setupStages: Stage[] = hasNotebooks ? ["welcome", "key"] : ["welcome", "notebook", "key"];
   const stepNumber = stage === "done" ? setupStages.length : Math.max(1, setupStages.indexOf(stage) + 1);
   const stepLabel = stage === "welcome" ? "Welcome" : stage === "notebook" ? "Your notebook" : stage === "key" ? "AI key" : "Done";
+  const stepsLeft = setupStages.length - stepNumber;
+  const stepHint =
+    stepsLeft === 0 ? "Last step" : stepsLeft === 1 ? "Almost there — 1 step left" : `${stepsLeft} steps left`;
 
   function goBack() {
     setError(null);
@@ -152,17 +154,38 @@ export default function OnboardingPage() {
     }
   }
 
-  function goNext() {
+  async function goNext() {
     setError(null);
     if (stage === "welcome") {
       setStage(hasNotebooks ? "key" : "notebook");
       return;
     }
     if (stage === "notebook") {
-      if (!title.trim()) {
+      const name = title.trim();
+      if (!name) {
         setError("Give your notebook a name so you can find it later.");
-        headingRef.current?.focus();
         return;
+      }
+      // Create it as the user leaves this step so finishing is a single request.
+      if (!created) {
+        setBusy(true);
+        try {
+          const res = await fetch("/api/notebooks", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title: name })
+          });
+          if (!res.ok) {
+            const body = (await res.json().catch(() => null)) as { error?: string } | null;
+            throw new Error(body?.error ?? `Could not create your notebook (${res.status})`);
+          }
+          setCreated((await res.json()) as Notebook);
+        } catch (cause) {
+          setError(errorMessage(cause, "Could not create your notebook — try again."));
+          return;
+        } finally {
+          setBusy(false);
+        }
       }
       setStage("key");
     }
@@ -170,13 +193,6 @@ export default function OnboardingPage() {
 
   async function finish(withKey: boolean) {
     if (busy) return;
-    const name = title.trim();
-
-    if (!hasNotebooks && !name) {
-      setStage("notebook");
-      setError("Name your notebook before finishing setup.");
-      return;
-    }
 
     if (withKey && keyValue.trim().length < MIN_KEY_LENGTH) {
       setError("That key looks too short — paste the whole thing, starting with gsk_.");
@@ -203,21 +219,6 @@ export default function OnboardingPage() {
         toast("AI key connected");
       }
 
-      let notebook = created;
-      if (!hasNotebooks && !notebook) {
-        const res = await fetch("/api/notebooks", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ title: name })
-        });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(body?.error ?? `Could not create your notebook (${res.status})`);
-        }
-        notebook = (await res.json()) as Notebook;
-        setCreated(notebook);
-      }
-
       try {
         window.localStorage.removeItem(TITLE_STORAGE_KEY);
       } catch {
@@ -233,7 +234,7 @@ export default function OnboardingPage() {
 
   function handleNotebookSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    goNext();
+    void goNext();
   }
 
   function handleKeySubmit(event: FormEvent<HTMLFormElement>) {
@@ -323,8 +324,13 @@ export default function OnboardingPage() {
         <div className="onboard__panel">
           <header className="onboard__head">
             <div className="onboard__stepcount">
+              {stage === "notebook" || stage === "key" ? (
+                <button className="onboard__back" type="button" onClick={goBack} disabled={busy} aria-label="Back">
+                  <Icon name="arrow" size={17} />
+                </button>
+              ) : null}
               <p className="eyebrow">{stage === "done" ? "Setup complete" : `Step ${stepNumber} of ${setupStages.length}`}</p>
-              <span className="onboard__stepname">{stepLabel}</span>
+              <span className="onboard__stepname">{stage === "done" ? "All set" : `${stepLabel} · ${stepHint}`}</span>
             </div>
             {stage !== "done" ? (
               <div
@@ -376,7 +382,7 @@ export default function OnboardingPage() {
                 </div>
 
                 <div className="onboard__actions">
-                  <button className="btn btn--primary btn--block" type="button" onClick={goNext}>
+                  <button className="btn btn--primary btn--lg btn--block" type="button" onClick={() => void goNext()}>
                     Get started <Icon name="arrow" size={17} />
                   </button>
                   <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={() => router.replace("/")}>
@@ -408,7 +414,7 @@ export default function OnboardingPage() {
                     placeholder="e.g. Biology 101"
                     autoComplete="off"
                     value={title}
-                    disabled={busy}
+                    disabled={busy || Boolean(created)}
                     onChange={(event) => {
                       setTitle(event.target.value);
                       setError(null);
@@ -422,7 +428,7 @@ export default function OnboardingPage() {
                       className={`onboard-chip${title === suggestion ? " is-selected" : ""}`}
                       key={suggestion}
                       type="button"
-                      disabled={busy}
+                      disabled={busy || Boolean(created)}
                       aria-pressed={title === suggestion}
                       onClick={() => {
                         setTitle(suggestion);
@@ -434,7 +440,9 @@ export default function OnboardingPage() {
                   ))}
                 </div>
 
-                <p className="hint">Next: connect your AI key so chat and cards can run.</p>
+                <p className="hint">
+                  {created ? "Notebook created — rename it any time from its options." : "Next: connect your AI key so chat and cards can run."}
+                </p>
 
                 {error ? (
                   <p className="form-error" role="alert" aria-live="polite">
@@ -443,11 +451,16 @@ export default function OnboardingPage() {
                 ) : null}
 
                 <div className="onboard__actions">
-                  <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
-                    Continue <Icon name="arrow" size={17} />
-                  </button>
-                  <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={goBack} disabled={busy}>
-                    Back
+                  <button className="btn btn--primary btn--lg btn--block" type="submit" disabled={busy} aria-busy={busy}>
+                    {busy ? (
+                      <>
+                        <span className="spinner" /> Creating…
+                      </>
+                    ) : (
+                      <>
+                        Continue <Icon name="arrow" size={17} />
+                      </>
+                    )}
                   </button>
                 </div>
               </form>
@@ -463,6 +476,8 @@ export default function OnboardingPage() {
                   and you only do this once.
                 </p>
 
+                <details className="onboard__how">
+                  <summary>How to get a free key</summary>
                 <ol className="onboard-steps onboard-steps--compact">
                   <li className="onboard-step">
                     <span className="onboard-step__n" aria-hidden="true">
@@ -499,6 +514,7 @@ export default function OnboardingPage() {
                     </span>
                   </li>
                 </ol>
+                </details>
 
                 <div className="field">
                   <div className="spread">
@@ -567,7 +583,7 @@ export default function OnboardingPage() {
                 ) : null}
 
                 <div className="onboard__actions">
-                  <button className="btn btn--primary btn--block" type="submit" disabled={busy} aria-busy={busy}>
+                  <button className="btn btn--primary btn--lg btn--block" type="submit" disabled={busy} aria-busy={busy}>
                     {busy ? (
                       <>
                         <span className="spinner" /> Saving…
@@ -584,9 +600,6 @@ export default function OnboardingPage() {
                   >
                     I’ll connect it later
                   </button>
-                  <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={goBack} disabled={busy}>
-                    Back
-                  </button>
                 </div>
               </form>
             ) : null}
@@ -597,7 +610,7 @@ export default function OnboardingPage() {
                   <Icon name="check" size={27} />
                 </span>
                 <h2 className="onboard__title onboard__title--done" ref={headingRef} tabIndex={-1}>
-                  Ready to study.
+                  {created ? `${created.title} is ready.` : "Ready to study."}
                 </h2>
                 <p className="onboard__sub">
                   {created
@@ -644,7 +657,7 @@ export default function OnboardingPage() {
 
                 <div className="onboard__actions">
                   <button
-                    className="btn btn--primary btn--block"
+                    className="btn btn--primary btn--lg btn--block"
                     type="button"
                     onClick={() => leaveSetup(Boolean(created))}
                   >

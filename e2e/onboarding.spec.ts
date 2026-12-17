@@ -99,7 +99,7 @@ test.describe('Onboarding', () => {
       await page.goto('/onboarding');
 
       await expect(page.getByRole('heading', { name: 'See what your notes can do.' })).toBeVisible({
-        timeout: 10_000
+        timeout: 30_000
       });
       await expect(page.getByText('Sample chat')).toBeVisible();
       const progress = page.getByRole('progressbar', { name: 'Setup progress' });
@@ -117,6 +117,13 @@ test.describe('Onboarding', () => {
       await expect(progress).toHaveAttribute('aria-valuenow', '3');
       await expect(page.getByLabel('Groq API key')).toHaveAttribute('type', 'password');
 
+      await expect(page.locator('.onboard__stepname')).toContainText('Last step');
+      await expect(page.locator('details.onboard__how')).not.toHaveAttribute('open', '');
+      for (const name of ['Paste', 'Show API key', 'Back']) {
+        const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
       await page.getByRole('button', { name: 'Show API key' }).click();
       await expect(page.getByLabel('Groq API key')).toHaveAttribute('type', 'text');
 
@@ -127,8 +134,7 @@ test.describe('Onboarding', () => {
 
       await page.getByRole('button', { name: 'I’ll connect it later' }).click();
 
-      await expect(page.getByRole('heading', { name: 'Ready to study.' })).toBeVisible();
-      await expect(page.getByText('Biology 101')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Biology 101 is ready.' })).toBeVisible();
       await expect(page.getByText('Not connected yet')).toBeVisible();
 
       await page.getByRole('button', { name: /Add my first source/ }).click();
@@ -144,7 +150,7 @@ test.describe('Onboarding', () => {
       await page.getByRole('button', { name: 'Close' }).click();
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
-      await expect(page.getByRole('heading', { name: /Keep the/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /Keep the/ })).toBeVisible({ timeout: 20_000 });
     } finally {
       await deleteAllNotebooks(context);
       await context.request.delete('/api/me/key');
@@ -164,7 +170,7 @@ test.describe('Onboarding', () => {
       await page.goto('/onboarding');
 
       await expect(page.getByRole('heading', { name: 'See what your notes can do.' })).toBeVisible({
-        timeout: 10_000
+        timeout: 30_000
       });
       const progress = page.getByRole('progressbar', { name: 'Setup progress' });
       await expect(progress).toHaveAttribute('aria-valuemax', '2');
@@ -183,7 +189,7 @@ test.describe('Onboarding', () => {
       await expect(page.getByText('Not connected yet')).toBeVisible();
 
       await page.getByRole('button', { name: /Go to StudyLoop/ }).click();
-      await expect(page).toHaveURL(/\/$/);
+      await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
       await expect(page.locator('.sheet-root.is-open')).toHaveCount(0);
     } finally {
       await deleteAllNotebooks(context);

@@ -525,6 +525,11 @@ picture {
   width: 100%;
 }
 
+.btn--lg {
+  height: 52px;
+  font-size: 16px;
+}
+
 .btn[disabled],
 .icon-btn[disabled] {
   opacity: 0.45;
@@ -6452,6 +6457,63 @@ picture {
   margin-top: 2px;
 }
 
+/* Thumb-zone CTA: pinned above the safe area while the form scrolls. */
+@media (max-width: 719px) {
+  .onboard__actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-inline: -4px;
+    padding: 10px 4px calc(10px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--bg, var(--paper)) 78%, transparent);
+  }
+}
+
+.onboard__back {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -10px 0 -10px -12px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.onboard__back svg {
+  transform: scaleX(-1);
+}
+
+.onboard__back:hover {
+  background: var(--brand-soft);
+}
+
+.onboard__stepcount .eyebrow {
+  margin-right: auto;
+}
+
+.onboard__how {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.onboard__how summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.onboard__how .onboard-steps {
+  padding: 2px 14px 14px;
+}
+
 .onboard__actions .btn--ghost {
   color: var(--muted);
 }
@@ -6548,7 +6610,7 @@ picture {
 }
 
 .onboard-chip {
-  min-height: 42px;
+  min-height: 44px;
   padding: 7px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-pill);
@@ -6625,8 +6687,9 @@ picture {
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  height: 32px;
-  padding: 0 9px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
   border: 0;
   border-radius: 9px;
   background: var(--paper-2);
@@ -6641,7 +6704,7 @@ picture {
 }
 
 .keyfield__button--icon {
-  width: 32px;
+  width: 44px;
   padding: 0;
   background: transparent;
   color: var(--muted);
@@ -6680,6 +6743,29 @@ picture {
   width: 27px;
   height: 27px;
   stroke-width: 2.1;
+}
+
+.onboard__seal {
+  animation: sealPop 0.5s var(--ease-spring) both;
+}
+
+.onboard__title--done {
+  background: linear-gradient(var(--highlight-soft), var(--highlight-soft)) no-repeat 0 88% / 0 0.4em;
+  animation: sweep 0.6s 0.25s var(--ease-out) forwards;
+}
+
+@keyframes sealPop {
+  from { transform: scale(0.6); opacity: 0; }
+}
+
+@keyframes sweep {
+  to { background-size: 100% 0.4em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboard__seal { animation: none; }
+  .onboard__title--done { animation: none; background-size: 100% 0.4em; }
+  .onboard__bar span { transition: none; }
 }
 
 .onboard__title--done {
@@ -7718,4 +7804,90 @@ picture {
 svg.avatar {
   overflow: hidden;
   background: none;
+}
+
+
+/* ---- UX laws: shared primitives ---- */
+.action-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--paper) 78%, transparent);
+}
+
+.session-top__left {
+  min-width: 44px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.session-top__cue {
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+/* Good is the default answer: loudest. Hard/Easy stay neutral. */
+.grade--good {
+  --tone: var(--brand);
+  color: var(--on-dark);
+}
+
+.grade--good small,
+.grade--good .grade__key {
+  color: var(--on-dark);
+}
+
+.grade--hard,
+.grade--easy {
+  --tone: var(--surface-2);
+}
+
+.goal-card--met .ring__bar {
+  stroke: var(--highlight);
+}
+
+.goal-card--met .eyebrow {
+  color: var(--brand-ink);
+}
+
+.goal-card__edit {
+  min-height: 44px;
+}
+
+.ring__bar {
+  animation: ringFill 0.8s var(--ease-out) both;
+}
+
+@keyframes ringFill {
+  from { stroke-dashoffset: var(--ring-c); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring__bar { animation: none; }
+}
+
+/* Flow CTAs inside sheets sit in the thumb zone at full size. */
+.sheet__foot .btn--primary {
+  height: 52px;
+  font-size: 16px;
+}
+
+.msg__actions button {
+  width: 44px;
+  height: 44px;
+}
+
+.msg__actions {
+  min-height: 44px;
+  margin-block: 0;
+}
+
+.nb-tabs button {
+  min-height: 44px;
 }

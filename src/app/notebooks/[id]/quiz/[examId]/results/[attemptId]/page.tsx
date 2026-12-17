@@ -175,6 +175,15 @@ export default function QuizResultsPage() {
 
   const pct = result.attempt.score ?? 0;
   const missed = result.items.filter((item) => item.score < 1).length;
+  const percent = Math.round(pct * 100);
+  const outcome =
+    !result.graded ? "Partly scored" : percent >= 90 ? "Excellent — you know this." : percent >= 70 ? "Solid. A few gaps to close." : percent >= 50 ? "Getting there — review what you missed." : "Worth another pass — start with what you missed.";
+  const reviewMissed = result.graded && missed > 0;
+  const retake = () => {
+    const href = `/notebooks/${notebookId}/quiz/${examId}/take`;
+    startOptimisticNav(href);
+    router.push(href);
+  };
 
   return (
     <ScreenSection>
@@ -190,7 +199,8 @@ export default function QuizResultsPage() {
         <div className="card card--flat hstack quiz-score" style={{ gap: 18, alignItems: "center" }}>
           <Ring pct={pct} size={96} light label="score" />
           <div className="stack--6 grow">
-            <p className="h3">
+            <p className="h3">{outcome}</p>
+            <p className="small">
               {Math.round(result.earned * 10) / 10} of {result.max} points
             </p>
             <p className="tiny muted">
@@ -271,21 +281,17 @@ export default function QuizResultsPage() {
           </div>
         </section>
 
-        <div className="stack--8">
-          {result.graded && missed > 0 ? (
-            <button className="btn btn--secondary btn--block" type="button" onClick={() => void addMissed()} disabled={busy !== null}>
+        <div className="action-bar">
+          {reviewMissed ? (
+            <button className="btn btn--primary btn--lg btn--block" type="button" onClick={() => void addMissed()} disabled={busy !== null} aria-busy={busy === "missed"}>
               <Icon name="plus" size={16} />
               {busy === "missed" ? " Adding…" : ` Add ${plural(missed, "missed question")} to flashcards`}
             </button>
           ) : null}
           <button
-            className="btn btn--primary btn--block"
+            className={`btn ${reviewMissed ? "btn--secondary" : "btn--primary btn--lg"} btn--block`}
             type="button"
-            onClick={() => {
-              const href = `/notebooks/${notebookId}/quiz/${examId}/take`;
-              startOptimisticNav(href);
-              router.push(href);
-            }}
+            onClick={retake}
           >
             <Icon name="rotate" size={16} /> Retake exam
           </button>
