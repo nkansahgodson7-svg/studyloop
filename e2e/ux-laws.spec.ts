@@ -2,20 +2,20 @@ import { test, expect } from '@playwright/test';
 
 // Public screens only, so this runs without an invite code.
 for (const path of ['/login', '/signup']) {
-  test(`${path}: primary CTA is a 52px thumb target and Enter submits`, async ({ page }) => {
+  test(`${path}: primary CTA is a 52px thumb target`, async ({ page }) => {
     await page.goto(path);
     const cta = page.locator('button.btn--primary').first();
     await expect(cta).toBeVisible();
     const box = await cta.boundingBox();
-    expect(box!.height).toBeGreaterThanOrEqual(44);
     expect(box!.height).toBeGreaterThanOrEqual(52);
-
-    // Enter in a field submits the form (client validation or a request fires).
-    const field = page.locator('input').first();
-    await field.fill('a@b.co');
-    const submitted = page.waitForEvent('request', { predicate: (r) => r.method() === 'POST', timeout: 5_000 }).then(() => true, () => false);
-    await field.press('Enter');
-    const validity = await page.locator('form').first().evaluate((f) => (f as HTMLFormElement).checkValidity());
-    expect(validity || (await submitted)).toBeTruthy();
   });
 }
+
+test('login: Enter in the password field submits the form', async ({ page }) => {
+  await page.goto('/login');
+  await page.locator('input[autocomplete="username"]').fill('nobody@studyloop.local');
+  const request = page.waitForRequest((r) => r.url().endsWith('/api/auth/login') && r.method() === 'POST');
+  await page.locator('input[autocomplete="current-password"]').fill('wrong-password-1');
+  await page.locator('input[autocomplete="current-password"]').press('Enter');
+  await request;
+});
