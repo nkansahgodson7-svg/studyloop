@@ -1,7 +1,7 @@
 # StudyLoop Dashboard Audit — Today Screen (#/home)
 **Version:** 1.0 · Build phase · Based on live Dribbble research + design.md v1.0 (Oct 2026)
 **Target:** `frontend/` — Today dashboard (`#/home`) per `design.md` §10 screen inventory (line 236)
-**Status:** Audit complete — ready for implementation
+**Status:** Historical audit (v1.0 warm-editorial spec). The shipped app uses the **Ink & Highlighter** blue theme documented in `docs/design.md`; the token references below are kept for audit history.
 
 ---
 
