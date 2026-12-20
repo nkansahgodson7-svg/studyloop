@@ -1,6 +1,6 @@
 # StudyLoop — Design System
 
-Version 1.0 · October 2026 · Covers the mobile companion mockup in `frontend/` (since removed; see git history)
+Version 1.1 · December 2026 · **Ink & Highlighter** theme (supersedes the v1.0 warm-editorial mockup; implemented in `src/app/globals.css`)
 
 ---
 
@@ -8,7 +8,7 @@ Version 1.0 · October 2026 · Covers the mobile companion mockup in `frontend/`
 
 **Positioning:** an AI study workspace that turns your own material into answers, flashcards, and a daily review loop. The product's core idea is the *loop*: capture → understand → recall → repeat.
 
-**Visual thesis:** *warm editorial, not AI gradient.* Paper-toned canvas, near-black ink, an evergreen brand with a single ember accent for AI moments. Serif headings give the product a studious, authored feel; a clean grotesque keeps dense UI legible. Contrast through typography and one dark surface, never through purple gradients or glassmorphism.
+**Visual thesis:** *Ink & Highlighter.* Cool index-card paper, deep fountain-pen ink, a fountain-pen blue brand, one highlighter yellow for what needs attention today, and a red pen for errors. Bricolage Grotesque gives headings a crisp, authored voice; Inter keeps dense UI legible and Fraunces is reserved for editorial display moments. Contrast through typography and one dark navy surface, never through gradients or glassmorphism.
 
 **References studied (Dribbble, Oct 2026):**
 
@@ -25,7 +25,7 @@ Version 1.0 · October 2026 · Covers the mobile companion mockup in `frontend/`
 
 1. **The loop is visible.** A ring, a due count, a streak. Progress is the product.
 2. **One loud action per screen.** Everything else is quiet, bordered, and secondary.
-3. **AI looks like an action, not a theme.** Sparkle glyph + ember accent on the *verb*; no gradient soup.
+3. **AI looks like an action, not a theme.** Sparkle glyph + brand blue on the *verb*; highlighter yellow marks what needs you today; no gradient soup.
 4. **Density is honest.** Real titles, real counts, real source names. No lorem ipsum.
 5. **Mobile is the product.** Built at 390 px, scaled up as a courtesy.
 
@@ -33,67 +33,70 @@ Version 1.0 · October 2026 · Covers the mobile companion mockup in `frontend/`
 
 ## 2. Color
 
-All colors are semantic tokens exposed as CSS custom properties in `frontend/styles.css`.
+All colors are semantic tokens exposed as CSS custom properties in `src/app/globals.css`.
 
 ### Surfaces & ink
 
 | Token | Hex | Use |
 |---|---|---|
-| `--paper` | `#F5F1E8` | App canvas |
-| `--paper-2` | `#EDE7DA` | Recessed areas, input wells |
-| `--surface` | `#FFFDF8` | Cards, sheets, bars |
-| `--surface-2` | `#FAF5EA` | Nested cards, hover |
-| `--ink` | `#15160F` | Primary text, primary buttons |
-| `--ink-2` | `#3B3C32` | Secondary text |
-| `--muted` | `#6E6B5D` | Metadata, helper copy |
-| `--line` | `#E3DCCC` | Default 1 px border |
-| `--line-strong` | `#CFC6B1` | Emphasis dividers |
+| `--paper` | `#EEF1F7` | App canvas |
+| `--paper-2` | `#E3E8F2` | Recessed areas, input wells |
+| `--surface` | `#FCFDFF` | Cards, sheets, bars |
+| `--surface-2` | `#F4F6FB` | Nested cards, hover |
+| `--ink` | `#141936` | Primary text, primary buttons |
+| `--ink-2` | `#363C5C` | Secondary text |
+| `--muted` | `#5B6180` | Metadata, helper copy |
+| `--line` | `#DCE1EC` | Default 1 px border |
+| `--line-strong` | `#C3CADB` | Emphasis dividers |
 
 ### Brand & accent
 
 | Token | Hex | Use |
 |---|---|---|
-| `--brand` | `#14563E` | Evergreen: rings, active states, links |
-| `--brand-2` | `#0B3527` | Dark hero card, pressed brand |
-| `--brand-soft` | `#E1EDE4` | Brand tint fills |
-| `--accent` | `#D9552A` | Ember: AI verbs, streaks, citation chips |
-| `--accent-soft` | `#FBE3D6` | Accent tint fills |
+| `--brand` | `#2B3FCF` | Fountain-pen blue: rings, active states, links |
+| `--brand-2` | `#151C52` | Dark navy hero card, pressed brand |
+| `--brand-soft` | `#E1E6FF` | Brand tint fills |
+| `--brand-ink` | `#1A2687` | Brand text on soft fills |
+| `--accent` | `#C42F25` | Red pen: errors and destructive emphasis |
+| `--accent-soft` | `#FFE2DC` | Accent tint fills |
+| `--highlight` | `#FFE04A` | Highlighter yellow: attention fills and the mark ring |
+| `--highlight-soft` | `#FFF4B8` | Soft highlighter fills |
 
 ### Tints (source tiles, notebook covers)
 
 | Token | Hex | Typical assignment |
 |---|---|---|
-| `--butter` | `#F6E7B9` | PDF |
-| `--sage` | `#DDEAD8` | Text note |
-| `--sky` | `#DBE7F0` | YouTube |
-| `--rose` | `#F4DCD2` | Recording |
-| `--lilac` | `#E6E2F2` | Generated / AI |
+| `--butter` | `#FFEFA8` | PDF |
+| `--sage` | `#D2F0DD` | Text note |
+| `--sky` | `#D6E4FF` | YouTube |
+| `--rose` | `#FFDCD5` | Recording |
+| `--lilac` | `#E6DEFF` | Generated / AI |
 
 Tints are **fill-only**. Text on tints is always `--ink`, never a matching saturated hue.
 
 ### Rules
 
-- Body text on `--paper` must reach **4.5:1**; `--ink` on `--paper` = 15.8:1, `--muted` = 4.9:1.
-- `--accent` is reserved for AI verbs, streaks, and destructive emphasis. Never for navigation.
-- On `--brand-2`, text is `#F7F3E7`; the ring track uses `rgba(247,243,231,.18)`.
+- Body text on `--paper` must reach **4.5:1**; every token pair in `globals.css` is checked at 4.5:1 or better.
+- `--highlight` is a fill only: ink on yellow, never yellow text on a light surface.
+- On `--brand-2`, text is `--on-dark` (`#F4F6FF`) and secondary text is `--on-dark-muted` (`#B9C0E8`); the ring track uses a translucent on-dark tint.
 - No pure white, no pure black, no purple-dominant palettes.
 
 ---
 
 ## 3. Typography
 
-**Display:** Fraunces (variable, `opsz` 9–144, `wght` 400–600, `SOFT` 0).
-**UI:** Inter (`wght` 400–650).
+**Headings & display:** Bricolage Grotesque (variable, `wght` 200–800), with Fraunces (variable, `wght` 400–600) for select editorial display moments.
+**UI:** Inter (variable, `wght` 400–650).
 
-Fallbacks: `Georgia, "Times New Roman", serif` and `system-ui, -apple-system, "Segoe UI", sans-serif`.
+Fallbacks: `Georgia, "Times New Roman", serif` and `system-ui, -apple-system, "Segoe UI", sans-serif`. Fonts are self-hosted through Fontsource / `next/font`.
 
 ### Scale (mobile)
 
 | Token | Size / line | Weight | Family | Use |
 |---|---|---|---|---|
-| `display` | 38 / 1.02 | 500 | Fraunces | Login wordmark, review prompt |
-| `h1` | 30 / 1.08 | 500 | Fraunces | Screen titles, greeting |
-| `h2` | 20 / 1.2 | 550 | Inter | Section headings |
+| `display` | 40 / 1.0 | 760 | Bricolage | Splash wordmark, review prompt |
+| `h1` | 32 / 1.04 | 720 | Bricolage | Screen titles, greeting |
+| `h2` | 20 / 1.2 | 680 | Bricolage | Section headings |
 | `h3` | 16 / 1.3 | 600 | Inter | Card titles |
 | `body` | 15 / 1.55 | 400 | Inter | Default |
 | `body-strong` | 15 / 1.55 | 560 | Inter | Emphasis inside body |
@@ -153,7 +156,7 @@ Never round everything to the same value; the hierarchy is what keeps the UI fro
 |---|---|
 | Primary | Ink fill, cream text, pill, height 48, 15/560, pressed → `translateY(1px)`, disabled 40% |
 | AI | Ink fill + `✦` accent glyph, pill, height 48. Used once per screen |
-| Brand | Evergreen fill, cream text. Used inside dark hero only |
+| Brand | Fountain-pen blue fill, on-dark text. Used inside dark hero only |
 | Secondary | Surface fill, 1 px `--line-strong`, ink text |
 | Ghost | Transparent, ink text, hover `--surface-2` |
 | Danger | `--accent-soft` fill, `--accent` text, no border |
@@ -168,11 +171,11 @@ Pill, 28 px tall, `13/500`. Variants: neutral (`--surface-2` + line), brand (`--
 
 - **Screen card:** `--surface`, `--r-lg`, 1 px line, 18 px padding.
 - **List row:** 64 px min-height, 14 px radius, leading 44 px tinted tile, title + meta, trailing chevron or badge.
-- **Dark hero:** `--brand-2`, cream text, 28 px radius, 22 px padding, ring on the right.
+- **Dark hero:** `--brand-2`, `--on-dark` text, 28 px radius, 22 px padding, ring on the right.
 
 ### Bottom tab bar
 
-Four items: Home, Review, Notebooks (Library), Settings. Icon 22 px + `micro` label. Inactive `--muted`, active `--ink` with a 4 px brand dot beneath. Bar: `--surface` at 94% opacity, `backdrop-filter: blur(18px)`, top hairline.
+Four items: Today, Review, Library, Profile. Icon 22 px + label. Inactive `--muted`, active `--ink` with a 4 px brand dot beneath. Bar: `--surface` at 94% opacity, `backdrop-filter: blur(18px)`, top hairline.
 
 ### Sheets
 
@@ -235,18 +238,21 @@ Full-width surface card, min-height 340, prompt `h1` serif centered, muted "Tap 
 
 | Route | Screen | Key elements |
 |---|---|---|
-| `#/login` | Sign in | Wordmark, email/password, demo hint, error state |
-| `#/signup` | Create account | Wordmark, invite code/email/password, sign-in link, error state |
-| `#/home` | Today | Greeting, dark loop hero with ring + streak, notebook list, new-notebook sheet |
-| `#/review` | Review hub | Due total, per-notebook due rows, start session |
-| `#/notebook/:id` | Notebook | Hero, segmented tabs: Overview / Chat / Cards |
-| | Overview | Source list, add-source sheet (PDF / text / YouTube), processing states |
-| | Chat | Streamed answers, citation chips, suggested prompts, composer |
-| | Cards | Generate (AI pill), card list, start review |
-| `#/session/:id` | Review session | Card flip, grade 1–4, progress, completion summary |
-| `#/settings` | Settings | Profile, BYO AI key status, reset demo data, sign out |
+| `/login` | Sign in | Wordmark + loop mark, email/password, demo hint, error state |
+| `/signup` | Create account | Wordmark, invite code/email/password, sign-in link, error state |
+| `/onboarding` | Setup | Guided first notebook + Groq key walkthrough |
+| `/` | Today | Greeting, dark loop hero with ring + streak, notebook rows, new-notebook sheet |
+| `/review` | Review hub | Daily goal card, due total, per-notebook due rows, start session |
+| `/library` | Library | Notebook rows, search across titles, sources and cards |
+| `/notebooks/:id` | Notebook | Hero, segmented tabs: Overview / Chat / Cards / Quiz |
+| | Overview | Source list, add-source sheet (PDF / PPTX / Word / web / text / YouTube), previews and chapters |
+| | Chat | Multiple conversations, streamed grounded answers, sources used, artifacts, visual blocks, in-chat quizzes |
+| | Cards | Generate (AI pill), card list, start review, export Anki/CSV |
+| | Quiz | Generate exam, attempts, results and missed-to-cards |
+| `/review/session` | Review session | Card flip, grade 1–4 or swipe, progress, completion summary |
+| `/profile` | Profile | Avatar, stats, daily goal, AI key, password, reset demo data, sign out |
 
-**Primary flow:** login → today → notebook → add source → generate cards → start review → grade → summary → today. Every screen has a back path and a visible next action.
+**Primary flow:** sign up → onboarding → today → notebook → add source → generate cards or quiz → start review → grade → summary → today. Every screen has a back path and a visible next action.
 
 ---
 
@@ -267,10 +273,11 @@ Full-width surface card, min-height 340, prompt `h1` serif centered, muted "Tap 
 
 | Concern | Location |
 |---|---|
-| Tokens, components, motion, responsive frame | `frontend/styles.css` |
-| Shell, font loading, tab bar, toast/sheet roots | `frontend/index.html` |
-| Router, mock state (localStorage), simulated AI, FSRS-lite grading | `frontend/app.js` |
+| Tokens, components, motion, responsive frame | `src/app/globals.css` |
+| Shell, navigation transitions, tab bar, toast/sheet roots | `src/components/AppShell.tsx`, `src/components/ui/` |
+| Screens, routes and API handlers | `src/app/`, `src/app/api/` |
+| Server logic (auth, chat, cards, quizzes, FSRS, ingest, migrations) | `src/lib/server/` |
+| Generative UI visuals and their validated schema | `src/components/genui/`, `src/lib/genui/` |
+| PWA icons, offline page and service worker | `public/icons/`, `public/offline.html`, `public/sw.js` |
 
-**Demo data:** three notebooks (Organic Chemistry, World History, Calculus II) with sources, generated cards, and due dates seeded relative to now. Grades schedule with Again 10 m / Hard 1 d / Good 3 d / Easy 7 d scaled by repetition count. State persists in `localStorage` under `studyloop.mock.v1`; Settings → "Reset demo data" restores the seed.
-
-**Non-goals for the mockup:** real PDF extraction, real LLM calls, auth, server persistence. Interactions, transitions, empty/loading/error states, and keyboard behavior are all simulated faithfully.
+**Demo data:** an admin can seed a public demo account and the app includes a reset-demo endpoint for reseeding sample notebooks; normal accounts start empty and build their own notebooks.
