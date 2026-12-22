@@ -99,7 +99,6 @@ export function SheetProvider({
       // keeps the focus saved from the element that opened the stack.
       if (isOpenRef.current) {
         setNode(next);
-        requestAnimationFrame(focusFirstControl);
         return;
       }
       if (openFrame.current !== null) {
@@ -116,14 +115,30 @@ export function SheetProvider({
         if (!isOpenRef.current) return;
         void rootRef.current?.offsetWidth;
         setIsOpen(true);
-        openFrame.current = requestAnimationFrame(() => {
-          openFrame.current = null;
-          focusFirstControl();
-        });
       });
     },
     [clearDragVars, focusFirstControl, updateDragMode]
   );
+
+  // Lazily loaded sheets (next/dynamic) render nothing on their first commit,
+  // so a single animation-frame focus attempt ran before the panel existed and
+  // left focus on the trigger button. Keep watching until the panel mounts.
+  useEffect(() => {
+    if (!isOpen) return;
+    const root = rootRef.current;
+    if (!root) return;
+    const focusIfReady = () => {
+      if (!root.querySelector(".sheet-panel")) return false;
+      focusFirstControl();
+      return true;
+    };
+    if (focusIfReady()) return;
+    const observer = new MutationObserver(() => {
+      if (focusIfReady()) observer.disconnect();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [focusFirstControl, isOpen, node]);
 
   const close = useCallback(() => {
     if (openFrame.current !== null) {
@@ -163,10 +178,23 @@ export function SheetProvider({
     page.classList.toggle("is-sheet-settling", dragMode === "settling");
   }, [dragMode, isOpen, pageRef]);
 
+  // Keep the page above the scrim until the close animation has also unmounted,
+  // so it never dims mid-close.
+  useLayoutEffect(() => {
+    const page = pageRef?.current;
+    if (!page) return;
+    page.classList.toggle("is-sheet-layer", node !== null);
+  }, [node, pageRef]);
+
   useEffect(
     () => () => {
       const page = pageRef?.current;
-      page?.classList.remove("is-sheet-stacked", "is-sheet-dragging", "is-sheet-settling");
+      page?.classList.remove(
+        "is-sheet-layer",
+        "is-sheet-stacked",
+        "is-sheet-dragging",
+        "is-sheet-settling"
+      );
       page?.style.removeProperty("--sheet-progress");
     },
     [pageRef]

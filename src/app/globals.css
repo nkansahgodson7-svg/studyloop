@@ -174,11 +174,20 @@ picture {
   position: relative;
   height: 100%;
   overflow: hidden;
+  background: var(--paper);
   transition: transform 260ms var(--ease-out);
 }
 
 /* The page layer steps back behind an open sheet. Only the page transforms:
-   the tab bar and toasts live outside `.view`, so they never move or jump. */
+   the tab bar and toasts live outside `.view`, so they never move or jump.
+   While a sheet stack owns the shell, the page sits above the near-black scrim
+   (so its own paper background and rounded corners stay legible) and below the
+   sheet panel, and stops receiving pointer events. */
+.view.is-sheet-layer {
+  z-index: 55;
+  pointer-events: none;
+}
+
 .view.is-sheet-stacked {
   transform: translate3d(0, -2%, 0) scale(0.92);
   border-radius: 28px;
@@ -2767,7 +2776,6 @@ picture {
 .sheet-root {
   position: absolute;
   inset: 0;
-  z-index: 60;
   pointer-events: none;
 }
 
@@ -2779,16 +2787,19 @@ picture {
   user-select: none;
 }
 
+/* Scrim and panel sit in the shell's stacking order (sheet-root itself is not
+   a stacking context): scrim below the stacked page, panel above it. */
 .sheet-scrim {
   position: absolute;
   inset: 0;
-  background: #000;
+  z-index: 50;
+  background: #0a0b10;
   opacity: 0;
-  transition: opacity 260ms cubic-bezier(0.33, 1, 0.68, 1);
+  transition: opacity 260ms var(--ease-out);
 }
 
 .sheet-root.is-open .sheet-scrim {
-  opacity: 0.45;
+  opacity: 0.86;
   transition: opacity 340ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
@@ -2797,6 +2808,7 @@ picture {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 70;
   max-height: min(90%, 90dvh);
   display: flex;
   flex-direction: column;
@@ -2815,7 +2827,7 @@ picture {
 }
 
 .sheet-root.is-dragging .sheet-scrim {
-  opacity: calc(0.45 * (1 - var(--sheet-progress, 0)));
+  opacity: calc(0.86 * (1 - var(--sheet-progress, 0)));
   transition: none;
 }
 
@@ -2825,7 +2837,7 @@ picture {
 }
 
 .sheet-root.is-settling .sheet-scrim {
-  opacity: 0.45;
+  opacity: 0.86;
   transition: opacity 180ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
