@@ -155,17 +155,13 @@ export function SheetProvider({
     }
     isOpenRef.current = false;
     updateDragMode("none");
-    clearDragVars();
     setIsOpen(false);
-    const focused = lastFocused.current;
-    if (focused && typeof focused.focus === "function") focused.focus({ preventScroll: true });
-    lastFocused.current = null;
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
       setNode(null);
     }, CLOSE_MS);
-  }, [clearDragVars, updateDragMode]);
+  }, [updateDragMode]);
 
   // A sheet belongs to the screen that opened it. Close it before the next
   // route paints so it cannot sit over (or block) the incoming transition.
@@ -190,6 +186,16 @@ export function SheetProvider({
     page.classList.toggle("is-sheet-dragging", dragMode === "dragging");
     page.classList.toggle("is-sheet-settling", dragMode === "settling");
   }, [dragMode, isOpen, pageRef]);
+
+  // Runs after the closed classes are on both layers. focus() forces a style
+  // recalculation, so doing this any earlier snaps a dragged sheet back to
+  // fully open before it closes.
+  useLayoutEffect(() => {
+    if (isOpen) return;
+    clearDragVars();
+    lastFocused.current?.focus({ preventScroll: true });
+    lastFocused.current = null;
+  }, [clearDragVars, isOpen]);
 
   // Keep the page above the scrim until the close animation has also unmounted,
   // so it never dims mid-close.
