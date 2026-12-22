@@ -5,6 +5,7 @@ import { EarlyFetch } from "@/components/EarlyFetch";
 import { DailyGoalCard } from "@/components/review/DailyGoalCard";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { RowSkeletonList, Skeleton } from "@/components/ui/Skeleton";
+import { SkeletonSwap } from "@/components/ui/SkeletonSwap";
 import { Icon, TONES, plural } from "@/components/ui/icons";
 import { useNotebookList } from "@/lib/client/useNotebooks";
 import { startOptimisticNav } from "@/lib/client/optimistic-nav";
@@ -36,24 +37,28 @@ export default function ReviewPage() {
       </div>
       <div className="px stack--16" style={{ marginTop: 14 }}>
         <DailyGoalCard />
-        {views === null ? (
-          <>
-            <div
-              className="card card--dark"
-              style={{ padding: 22, display: "grid", gap: 14 }}
-              role="status"
-              aria-label="Loading your review queue"
-            >
-              <Skeleton height={10} width={82} dark />
-              <Skeleton height={48} width={72} dark radius="var(--r-sm)" />
-              <Skeleton height={12} width="70%" dark />
-            </div>
-            <div className="section-head" style={{ marginTop: 26 }}>
-              <h2>By notebook</h2>
-            </div>
-            <RowSkeletonList />
-          </>
-        ) : due > 0 ? (
+        <SkeletonSwap
+          loading={views === null}
+          skeleton={
+            <>
+              <div
+                className="card card--dark"
+                style={{ padding: 22, display: "grid", gap: 14 }}
+                role="status"
+                aria-label="Loading your review queue"
+              >
+                <Skeleton height={10} width={82} dark />
+                <Skeleton height={48} width={72} dark radius="var(--r-sm)" />
+                <Skeleton height={12} width="70%" dark />
+              </div>
+              <div className="section-head" style={{ marginTop: 26 }}>
+                <h2>By notebook</h2>
+              </div>
+              <RowSkeletonList />
+            </>
+          }
+        >
+        {due > 0 ? (
           <>
             <div className="card--dark card" style={{ padding: 22 }}>
               <p className="eyebrow">Due right now</p>
@@ -125,6 +130,7 @@ export default function ReviewPage() {
             </button>
           </div>
         )}
+        </SkeletonSwap>
         <p className="tiny muted" style={{ marginTop: 6 }}>
           {scheduled ? `${scheduled} cards are scheduled ahead. ${GRADE_HINT}` : GRADE_HINT}
         </p>

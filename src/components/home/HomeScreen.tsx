@@ -7,6 +7,7 @@ import { ScreenSection } from "@/components/ui/ScreenSection";
 import { Ring } from "@/components/ui/Ring";
 import { Icon, TONES, greeting, todayLabel, plural } from "@/components/ui/icons";
 import { GreetingSkeleton, HeroSkeleton, RowSkeletonList } from "@/components/ui/Skeleton";
+import { SkeletonSwap } from "@/components/ui/SkeletonSwap";
 import { useToast } from "@/components/ui/Toast";
 import { useNotebookList } from "@/lib/client/useNotebooks";
 import { Avatar } from "@/components/ui/Avatar";
@@ -68,9 +69,7 @@ export default function HomePage() {
 
   return (
     <ScreenSection className="has-tabbar">
-      {me === null ? (
-        <GreetingSkeleton />
-      ) : (
+      <SkeletonSwap loading={me === null} skeleton={<GreetingSkeleton />}>
         <header className="greet">
           <div className="greet__text">
             <p className="eyebrow">{todayLabel()}</p>
@@ -87,12 +86,11 @@ export default function HomePage() {
             <Avatar className="avatar" spec={avatar} />
           </div>
         </header>
-      )}
+      </SkeletonSwap>
 
       <div className="px stack--20" style={{ marginTop: 16 }}>
-        {summary === null ? (
-          <HeroSkeleton />
-        ) : (
+        <SkeletonSwap loading={summary === null} skeleton={<HeroSkeleton />}>
+          {summary ? (
           <section className="hero" aria-label="Today's review loop">
             <div className="hero__row">
               <div>
@@ -118,7 +116,8 @@ export default function HomePage() {
               </Link>
             </div>
           </section>
-        )}
+          ) : null}
+        </SkeletonSwap>
 
         <section>
           <div className="section-head">
@@ -127,9 +126,8 @@ export default function HomePage() {
               <Icon name="plus" size={15} /> {creating ? "Creating…" : "New"}
             </button>
           </div>
-          {views === null ? (
-            <RowSkeletonList />
-          ) : rows.length === 0 ? (
+          <SkeletonSwap loading={views === null} skeleton={<RowSkeletonList />}>
+            {rows.length === 0 ? (
             <div className="empty">
               <Icon name="layers" size={26} />
               <p className="h3">No notebooks yet</p>
@@ -168,7 +166,8 @@ export default function HomePage() {
                 );
               })}
             </div>
-          )}
+            )}
+          </SkeletonSwap>
         </section>
       </div>
     </ScreenSection>

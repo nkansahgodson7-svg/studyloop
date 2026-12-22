@@ -5,6 +5,7 @@ import { EarlyFetch } from "@/components/EarlyFetch";
 import { LibrarySearch } from "@/components/library/LibrarySearch";
 import { ScreenSection } from "@/components/ui/ScreenSection";
 import { RowSkeletonList, Skeleton } from "@/components/ui/Skeleton";
+import { SkeletonSwap } from "@/components/ui/SkeletonSwap";
 import { Icon, TONES, plural } from "@/components/ui/icons";
 import { useNotebookList } from "@/lib/client/useNotebooks";
 import { optimisticLinkClick } from "@/lib/client/optimistic-nav";
@@ -35,9 +36,7 @@ export default function LibraryPage() {
             <p className="muted small text-pretty">
               Every notebook holds its own sources, chat, and card loop. Keep one per course.
             </p>
-            {views === null ? (
-              <RowSkeletonList />
-            ) : (
+            <SkeletonSwap loading={views === null} skeleton={<RowSkeletonList />}>
               <div className="rows">
                 {rows.length === 0 ? (
                   <div className="empty">
@@ -77,7 +76,7 @@ export default function LibraryPage() {
                   })
                 )}
               </div>
-            )}
+            </SkeletonSwap>
           </>
         </LibrarySearch>
       </div>

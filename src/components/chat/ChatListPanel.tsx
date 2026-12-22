@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
+import { SkeletonSwap } from "@/components/ui/SkeletonSwap";
 import { authRedirectFor, lastSeen } from "@/lib/client/api";
 import { startOptimisticNav } from "@/lib/client/optimistic-nav";
 import { loadConversations, type ChatConversation } from "@/lib/client/chat";
@@ -94,14 +95,18 @@ export default function ChatListPanel({
         </p>
       ) : null}
 
-      {conversations === null ? (
-        <div className="stack--8" role="status" aria-busy="true">
-          <span className="sr-only">Loading chats…</span>
-          <div className="skeleton" style={{ height: 66 }} />
-          <div className="skeleton" style={{ height: 66 }} />
-          <div className="skeleton" style={{ height: 66 }} />
-        </div>
-      ) : conversations.length === 0 ? (
+      <SkeletonSwap
+        loading={conversations === null}
+        skeleton={
+          <div className="stack--8" role="status" aria-busy="true">
+            <span className="sr-only">Loading chats…</span>
+            <div className="skeleton" style={{ height: 66 }} />
+            <div className="skeleton" style={{ height: 66 }} />
+            <div className="skeleton" style={{ height: 66 }} />
+          </div>
+        }
+      >
+      {conversations !== null && conversations.length === 0 && !error ? (
         <div className="empty">
           <p className="h3">No chats yet</p>
           <p className="small">
@@ -112,7 +117,7 @@ export default function ChatListPanel({
         </div>
       ) : (
         <div className="rows">
-          {conversations.map((conversation) => (
+          {(conversations ?? []).map((conversation) => (
             <button
               key={conversation.id}
               type="button"
@@ -138,6 +143,7 @@ export default function ChatListPanel({
           ))}
         </div>
       )}
+      </SkeletonSwap>
     </div>
   );
 }

@@ -174,6 +174,66 @@ picture {
   position: relative;
   height: 100%;
   overflow: hidden;
+  background: var(--paper);
+  transition: transform 260ms var(--ease-out);
+}
+
+/* Black dim painted over the page itself while a sheet is open. It animates
+   opacity only, in step with the page transform below. */
+.view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms var(--ease-out);
+}
+
+/* The page layer steps back behind an open sheet. Only the page transforms:
+   the tab bar and toasts live outside `.view`, so they never move or jump.
+   While a sheet stack owns the shell, the page sits above the near-black scrim
+   (so its own paper background and rounded corners stay legible) and below the
+   sheet panel, and stops receiving pointer events. The radius stays on the
+   layer until it unmounts, so closing does not square the corners early. */
+.view.is-sheet-layer {
+  z-index: 55;
+  pointer-events: none;
+  border-radius: 28px;
+}
+
+.view.is-sheet-stacked {
+  transform: translate3d(0, -2%, 0) scale(0.92);
+  border-radius: 28px;
+  transition: transform 340ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.view.is-sheet-stacked::after {
+  opacity: 0.45;
+  transition: opacity 340ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.view.is-sheet-dragging {
+  transition: none;
+  transform: translate3d(0, calc(-2% * (1 - var(--sheet-progress, 0))), 0)
+    scale(calc(0.92 + 0.08 * var(--sheet-progress, 0)));
+  border-radius: calc(28px * (1 - var(--sheet-progress, 0)));
+}
+
+.view.is-sheet-dragging::after {
+  opacity: calc(0.45 * (1 - var(--sheet-progress, 0)));
+  transition: none;
+}
+
+.view.is-sheet-settling {
+  transition: transform 180ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.view.is-sheet-settling::after {
+  opacity: 0.45;
+  transition: opacity 180ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .screen {
@@ -263,32 +323,85 @@ picture {
   }
 }
 
+/* One duration and one curve for every route transition (--dur-2, 220ms),
+   matched by EXIT_DURATION in AppShell and ENTRY_MS in ScreenSection. */
 .screen--push-in {
-  animation: pushIn 0.3s var(--ease-out) both;
+  animation: pushIn var(--dur-2) var(--ease-out) both;
   z-index: 2;
 }
 
 .screen--push-out {
-  animation: pushOut 0.3s var(--ease-out) both;
+  animation: pushOut var(--dur-2) var(--ease-out) both;
   z-index: 1;
 }
 
 .screen--pop-in {
-  animation: popIn 0.26s var(--ease-out) both;
-  z-index: 2;
-}
-
-.screen--pop-out {
-  animation: popOut 0.26s var(--ease-out) both;
+  animation: popIn var(--dur-2) var(--ease-out) both;
   z-index: 1;
 }
 
+.screen--pop-out {
+  animation: popOut var(--dur-2) var(--ease-out) both;
+  z-index: 2;
+}
+
 .screen--fade-in {
-  animation: fadeIn 0.18s var(--ease-out) both;
+  animation: fadeIn var(--dur-2) var(--ease-out) both;
+  z-index: 2;
 }
 
 .screen--fade-out {
-  animation: fadeOut 0.14s var(--ease-in) both;
+  animation: fadeOut var(--dur-2) var(--ease-out) both;
+  z-index: 1;
+}
+
+/* Skeleton/content and empty/content swaps. Layers share one grid cell during
+   the crossfade so nothing collapses or jumps while both are present. */
+.skeleton-swap {
+  display: grid;
+  min-width: 0;
+}
+
+.skeleton-swap--screen {
+  position: absolute;
+  inset: 0;
+}
+
+.skeleton-swap__layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.skeleton-swap__skeleton {
+  pointer-events: none;
+}
+
+.skeleton-swap__skeleton.is-leaving {
+  animation: swapOut var(--dur-2) var(--ease-out) both;
+}
+
+.skeleton-swap__content.is-entering {
+  animation: swapIn var(--dur-2) var(--ease-out) both;
+}
+
+@keyframes swapIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes swapOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 .px {
@@ -637,6 +750,7 @@ picture {
 .rows {
   display: grid;
   gap: 10px;
+  animation: fadeIn var(--dur-2) var(--ease-out) both;
 }
 
 .row {
@@ -939,6 +1053,7 @@ picture {
   background: var(--surface-2);
   text-align: center;
   color: var(--muted);
+  animation: fadeIn var(--dur-2) var(--ease-out) both;
 }
 
 .empty svg {
@@ -1312,7 +1427,7 @@ picture {
 }
 
 .tabpanel--enter {
-  animation: fadeIn 0.18s var(--ease-out);
+  animation: fadeIn var(--dur-2) var(--ease-out) both;
 }
 
 .source-row__open {
@@ -2544,7 +2659,7 @@ picture {
   left: 12px;
   right: 12px;
   bottom: calc(10px + env(safe-area-inset-bottom));
-  z-index: 40;
+  z-index: 56;
   grid-template-columns: repeat(4, 1fr);
   height: 64px;
   padding: 6px;
@@ -2554,6 +2669,22 @@ picture {
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: var(--shadow-float);
+  transition: opacity 260ms var(--ease-out);
+}
+
+.shell:has(.sheet-root.is-open) .tabbar {
+  opacity: 0;
+  transition: opacity 340ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.shell:has(.sheet-root.is-dragging) .tabbar {
+  opacity: var(--sheet-progress, 0);
+  transition: none;
+}
+
+.shell:has(.sheet-root.is-settling) .tabbar {
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .tabbar.is-visible {
@@ -2683,12 +2814,23 @@ picture {
 /* Destination skeleton shown when a route change outlasts the ghost delay.
    It sits above the outgoing screen and absorbs taps (inert blocks its own
    controls) so a tap cannot hit a hidden link from the previous page; the tab
-   bar stays above it at z-index 40. */
+   bar stays above it. When the real page arrives, the ghost fades over it
+   without sliding the old screen back in. */
 .screen--ghost {
   z-index: 5;
 }
 
+.screen--ghost.is-leaving {
+  animation: fadeOut var(--dur-2) var(--ease-out) both;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .screen--ghost.is-leaving {
+    animation: none;
+    opacity: 0;
+  }
+
   .nav-progress.is-active .nav-progress__bar {
     animation: none;
     width: 100%;
@@ -2747,7 +2889,6 @@ picture {
 .sheet-root {
   position: absolute;
   inset: 0;
-  z-index: 60;
   pointer-events: none;
 }
 
@@ -2755,16 +2896,25 @@ picture {
   pointer-events: auto;
 }
 
+.sheet-root.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Scrim and panel sit in the shell's stacking order (sheet-root itself is not
+   a stacking context): scrim below the stacked page, panel above it. */
 .sheet-scrim {
   position: absolute;
   inset: 0;
-  background: rgba(15, 16, 10, 0.44);
+  z-index: 50;
+  background: #0a0b10;
   opacity: 0;
-  transition: opacity 0.26s var(--ease-out);
+  transition: opacity 260ms var(--ease-out);
 }
 
 .sheet-root.is-open .sheet-scrim {
-  opacity: 1;
+  opacity: 0.86;
+  transition: opacity 340ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .sheet-panel {
@@ -2772,6 +2922,7 @@ picture {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 70;
   max-height: min(90%, 90dvh);
   display: flex;
   flex-direction: column;
@@ -2780,15 +2931,35 @@ picture {
   background: var(--surface);
   box-shadow: 0 -12px 40px -16px rgba(20, 25, 54, 0.35);
   overscroll-behavior: contain;
-  transform: translateY(102%);
+  transform: translate3d(0, 102%, 0);
   transform-origin: 50% 100%;
   will-change: transform;
-  /* Fast start, long settle: the sheet arrives like it was flicked up. */
-  transition: transform 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 260ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .sheet-root.is-open .sheet-panel {
-  transform: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 340ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.sheet-root.is-dragging .sheet-scrim {
+  opacity: calc(0.86 * (1 - var(--sheet-progress, 0)));
+  transition: none;
+}
+
+.sheet-root.is-dragging .sheet-panel {
+  transform: translate3d(0, var(--sheet-drag, 0px), 0);
+  transition: none;
+}
+
+.sheet-root.is-settling .sheet-scrim {
+  opacity: 0.86;
+  transition: opacity 180ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.sheet-root.is-settling .sheet-panel {
+  transform: translate3d(0, 0, 0);
+  transition: transform 180ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 /* Remount wrapper for sheet-to-sheet swaps. `display: contents` adds no box
@@ -2843,19 +3014,6 @@ picture {
 .sheet-root:not(.is-open) .sheet-view.is-pop .sheet-panel,
 .sheet-root.is-dragging .sheet-panel {
   animation: none;
-}
-
-.sheet-root.is-dragging .sheet-panel {
-  transition: none;
-}
-
-.sheet-root.is-dragging .sheet-scrim {
-  transition: none;
-}
-
-.sheet-root.is-dragging {
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .sheet__grab {
@@ -3557,6 +3715,13 @@ picture {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .view.is-sheet-layer,
+  .view.is-sheet-stacked,
+  .view.is-sheet-dragging {
+    transform: none;
+    border-radius: 0;
   }
 
   .flash:active,

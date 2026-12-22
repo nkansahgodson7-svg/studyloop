@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { ScreenSection } from "@/components/ui/ScreenSection";
+import { SkeletonSwap } from "@/components/ui/SkeletonSwap";
 import { Icon, TONES, plural } from "@/components/ui/icons";
 import { useSheet } from "@/components/ui/Sheet";
 import { useToast } from "@/components/ui/Toast";
@@ -546,12 +547,25 @@ export default function NotebookScreen() {
   }
 
   if (status === "loading") {
-    return <NotebookSkeleton onBack={goBack} />;
+    return (
+      <SkeletonSwap
+        className="skeleton-swap--screen"
+        loading
+        skeleton={<NotebookSkeleton onBack={goBack} />}
+      >
+        {null}
+      </SkeletonSwap>
+    );
   }
 
   if (!bundle) {
     const missing = status === "missing";
     return (
+      <SkeletonSwap
+        className="skeleton-swap--screen"
+        loading={false}
+        skeleton={<NotebookSkeleton onBack={goBack} />}
+      >
       <ScreenSection>
         <div className="topbar">
           <button className="icon-btn" type="button" onClick={goBack} aria-label="Back">
@@ -576,6 +590,7 @@ export default function NotebookScreen() {
           </div>
         </div>
       </ScreenSection>
+      </SkeletonSwap>
     );
   }
 
@@ -590,6 +605,11 @@ export default function NotebookScreen() {
   ];
 
   return (
+    <SkeletonSwap
+      className="skeleton-swap--screen"
+      loading={false}
+      skeleton={<NotebookSkeleton onBack={goBack} />}
+    >
     <ScreenSection>
       <div className="topbar">
         <button className="icon-btn" type="button" onClick={goBack} aria-label="Back">
@@ -670,6 +690,7 @@ export default function NotebookScreen() {
         )}
       </div>
     </ScreenSection>
+    </SkeletonSwap>
   );
 }
 

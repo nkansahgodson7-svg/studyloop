@@ -14,14 +14,16 @@ import { rootPath } from "@/lib/navigation";
  */
 function GhostScreen({
   children,
-  tabbar = false
+  tabbar = false,
+  leaving = false
 }: {
   children: ReactNode;
   tabbar?: boolean;
+  leaving?: boolean;
 }) {
   return (
     <section
-      className={`screen screen--ghost${tabbar ? " has-tabbar" : ""}`}
+      className={`screen screen--ghost${tabbar ? " has-tabbar" : ""}${leaving ? " is-leaving" : ""}`}
       aria-hidden="true"
       inert
     >
@@ -46,9 +48,17 @@ function GhostTopBar() {
   );
 }
 
-function TabPage({ title, children }: { title: string; children: ReactNode }) {
+function TabPage({
+  title,
+  children,
+  leaving
+}: {
+  title: string;
+  children: ReactNode;
+  leaving?: boolean;
+}) {
   return (
-    <GhostScreen tabbar>
+    <GhostScreen tabbar leaving={leaving}>
       <div className="greet">
         <div className="greet__text">
           <Skeleton height={10} width={76} />
@@ -62,9 +72,9 @@ function TabPage({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function HomeGhost() {
+function HomeGhost({ leaving }: { leaving?: boolean }) {
   return (
-    <GhostScreen tabbar>
+    <GhostScreen tabbar leaving={leaving}>
       <GreetingSkeleton />
       <div className="px stack--20" style={{ marginTop: 16 }}>
         <HeroSkeleton />
@@ -79,18 +89,18 @@ function HomeGhost() {
   );
 }
 
-function LibraryGhost() {
+function LibraryGhost({ leaving }: { leaving?: boolean }) {
   return (
-    <TabPage title="Library">
+    <TabPage title="Library" leaving={leaving}>
       <Skeleton height={12} width="88%" />
       <RowSkeletonList />
     </TabPage>
   );
 }
 
-function ReviewGhost() {
+function ReviewGhost({ leaving }: { leaving?: boolean }) {
   return (
-    <TabPage title="Review">
+    <TabPage title="Review" leaving={leaving}>
       <div className="card card--dark" style={{ padding: 22 }}>
         <Skeleton height={10} width={82} dark />
         <Skeleton
@@ -110,9 +120,9 @@ function ReviewGhost() {
   );
 }
 
-function SettingsGhost() {
+function SettingsGhost({ leaving }: { leaving?: boolean }) {
   return (
-    <TabPage title="Profile">
+    <TabPage title="Profile" leaving={leaving}>
       <div className="profile">
         <Skeleton height={40} width={40} radius="var(--r-pill)" />
         <div className="grow stack--6">
@@ -125,9 +135,9 @@ function SettingsGhost() {
   );
 }
 
-function ChatGhost() {
+function ChatGhost({ leaving }: { leaving?: boolean }) {
   return (
-    <GhostScreen>
+    <GhostScreen leaving={leaving}>
       <div className="chat-head">
         <div className="chat-head__row">
           <Skeleton height={38} width={38} radius="var(--r-pill)" />
@@ -147,9 +157,9 @@ function ChatGhost() {
   );
 }
 
-function ReviewSessionGhost() {
+function ReviewSessionGhost({ leaving }: { leaving?: boolean }) {
   return (
-    <GhostScreen>
+    <GhostScreen leaving={leaving}>
       <GhostTopBar />
       <div className="px stack--16" style={{ marginTop: 8 }}>
         <Skeleton height={10} width={92} />
@@ -161,9 +171,9 @@ function ReviewSessionGhost() {
   );
 }
 
-function GenericGhost() {
+function GenericGhost({ leaving }: { leaving?: boolean }) {
   return (
-    <GhostScreen>
+    <GhostScreen leaving={leaving}>
       <GhostTopBar />
       <div className="px stack--16" style={{ marginTop: 6 }}>
         <RowSkeletonList />
@@ -172,19 +182,19 @@ function GenericGhost() {
   );
 }
 
-export function RouteSkeleton({ path }: { path: string }) {
+export function RouteSkeleton({ path, leaving = false }: { path: string; leaving?: boolean }) {
   const pathname = rootPath(path);
 
-  if (pathname === "/") return <HomeGhost />;
-  if (pathname === "/review") return <ReviewGhost />;
-  if (pathname === "/library" || pathname === "/notebooks") return <LibraryGhost />;
-  if (pathname === "/profile") return <SettingsGhost />;
-  if (pathname.startsWith("/review/session")) return <ReviewSessionGhost />;
+  if (pathname === "/") return <HomeGhost leaving={leaving} />;
+  if (pathname === "/review") return <ReviewGhost leaving={leaving} />;
+  if (pathname === "/library" || pathname === "/notebooks") return <LibraryGhost leaving={leaving} />;
+  if (pathname === "/profile") return <SettingsGhost leaving={leaving} />;
+  if (pathname.startsWith("/review/session")) return <ReviewSessionGhost leaving={leaving} />;
   if (pathname.startsWith("/notebooks/")) {
-    if (/\/chat\/(?:\d+|new)$/.test(pathname)) return <ChatGhost />;
+    if (/\/chat\/(?:\d+|new)$/.test(pathname)) return <ChatGhost leaving={leaving} />;
     // No ghost for the notebook screen: it paints its own skeleton as soon as
     // it commits, so a ghost here showed two skeletons back to back.
     return null;
   }
-  return <GenericGhost />;
+  return <GenericGhost leaving={leaving} />;
 }

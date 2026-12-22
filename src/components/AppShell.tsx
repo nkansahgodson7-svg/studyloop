@@ -34,7 +34,8 @@ export function useNavDirection(): NavDirection {
   return useContext(NavDirectionContext).dir;
 }
 
-const EXIT_DURATION: Record<NavDirection, number> = { push: 340, pop: 300, fade: 220, none: 0 };
+// Matches `--dur-2` (220ms) in globals.css, the shared route-transition duration.
+const EXIT_DURATION: Record<NavDirection, number> = { push: 220, pop: 220, fade: 220, none: 0 };
 
 /**
  * How long a navigation may take before the shell takes over with a
@@ -61,6 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const ghostWasShown = useRef(false);
   const { pending, pendingTarget } = useOptimisticNavigation();
   const viewRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLElement | null>(null);
   const [nav, setNav] = useState<NavState>({ key: null, dir: "none", id: 0, exit: null });
   const [ghostPath, setGhostPath] = useState<string | null>(null);
 
@@ -108,17 +110,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     rootPath(pendingTarget) !== rootPath(pathname);
 
   useEffect(() => {
-    if (!ghostEligible || pendingTarget === null) {
-      setGhostPath(null);
-      return;
-    }
+    if (!ghostEligible || pendingTarget === null) return;
     const target = pendingTarget;
     const timer = setTimeout(() => setGhostPath(target), GHOST_DELAY_MS);
     return () => clearTimeout(timer);
   }, [ghostEligible, pendingTarget]);
 
   const showGhost =
-    ghostPath !== null && rootPath(ghostPath) !== rootPath(pathname);
+    ghostPath !== null && ghostEligible && rootPath(ghostPath) !== rootPath(pathname);
+
+  // Keep a shown ghost mounted for the fade-out, then drop it.
+  useEffect(() => {
+    if (ghostPath === null || showGhost) return;
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = setTimeout(() => setGhostPath(null), reduced ? 0 : EXIT_DURATION.fade);
+    return () => clearTimeout(timer);
+  }, [ghostPath, showGhost]);
 
   useLayoutEffect(() => {
     ghostWasShown.current = showGhost;
@@ -136,13 +145,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Toasts wrap the sheet provider: sheet content renders outside the
             provider's children, so the reverse order made useToast() a no-op. */}
         <ToastProvider>
-          <SheetProvider>
-            <main className="view">
+          <SheetProvider pageRef={pageRef} routeKey={pathname}>
+            <main className="view" ref={pageRef}>
               <div ref={viewRef}>{children}</div>
               {exit !== null ? (
                 <div
                   key={exit.key}
-                  className={`screen screen--${exit.dir === "pop" ? "pop-out" : ""}`}
+                  className={`screen screen--${exit.dir}-out`}
                   aria-hidden="true"
                   inert
                   style={{
@@ -155,7 +164,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   }}
                 />
               ) : null}
-              {showGhost ? <RouteSkeleton path={ghostPath} /> : null}
+              {ghostPath !== null ? (
+                <RouteSkeleton path={ghostPath} leaving={!showGhost} />
+              ) : null}
             </main>
             <TabBar />
           </SheetProvider>
