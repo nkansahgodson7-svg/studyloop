@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SheetFrame, useSheet } from "@/components/ui/Sheet";
 import { Icon } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/Toast";
@@ -27,12 +27,17 @@ export default function AddSourceSheetContent({
   notebookTitle: string;
   onSuccess: () => void;
 }) {
-  const { close } = useSheet();
+  const { back } = useSheet();
   const { startUpload } = useUploadThing("sourceFile");
   const { toast } = useToast();
+  const abortRef = useRef<AbortController | null>(null);
   // Needed to know whether slide images are enabled (see slideImagesLost).
   useEffect(() => {
     void meCache.load().catch(() => undefined);
+  }, []);
+  // Closing or replacing the sheet must stop extraction/uploads/fetches.
+  useEffect(() => {
+    return () => abortRef.current?.abort();
   }, []);
   const [kind, setKind] = useState<Kind>("pdf");
   const [busy, setBusy] = useState(false);
@@ -42,6 +47,8 @@ export default function AddSourceSheetContent({
   async function submit(data: FormData) {
     if (busy) return;
     setError(null);
+    const controller = abortRef.current ?? new AbortController();
+    abortRef.current = controller;
 
     let init: RequestInit;
     let pptUpload = false;
@@ -77,6 +84,7 @@ export default function AddSourceSheetContent({
           return;
         }
         const { pages } = await extractDocxText(await file.arrayBuffer());
+        if (controller.signal.aborted) return;
         if (pages.every((page) => page.trim().length === 0)) {
           setBusy(false);
           setError("That document has no text to add.");
@@ -110,6 +118,7 @@ export default function AddSourceSheetContent({
       try {
         const { extractPdfText } = await import("@/lib/pdf/extract");
         const { pages, pageCount } = await extractPdfText(await file.arrayBuffer());
+        if (controller.signal.aborted) return;
         init = {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -138,11 +147,14 @@ export default function AddSourceSheetContent({
             return;
           }
           const { pages, pageCount } = await extractPptxText(await file.arrayBuffer());
+          if (controller.signal.aborted) return;
           // Keep the original deck for rendered slide previews. Without storage
           // configured the source still works from the extracted text.
           let fileKey: string | undefined;
           try {
             const uploaded = await startUpload([file]);
+            // UploadThing has no abort hook; stop before the final request.
+            if (controller.signal.aborted) return;
             fileKey = uploaded?.[0]?.key;
           } catch (uploadError) {
             // Not fatal, but log it: a silent failure here once hid a CSP
@@ -195,7 +207,7 @@ export default function AddSourceSheetContent({
           : pptUpload
             ? `/api/notebooks/${notebookId}/sources/ppt`
             : `/api/notebooks/${notebookId}/sources`;
-      const res = await fetch(url, init);
+      const res = await fetch(url, { ...init, signal: controller.signal });
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         setError(body?.error ?? `Could not add source (${res.status})`);
@@ -206,9 +218,10 @@ export default function AddSourceSheetContent({
         toast("PowerPoint added. Slide images couldn't be saved, so previews will show text.");
       }
     } catch {
+      if (controller.signal.aborted) return;
       setError("Network error — try again");
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
 
@@ -442,7 +455,7 @@ export default function AddSourceSheetContent({
               "Save source"
             )}
           </button>
-          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={close}>
+          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={back}>
             Cancel
           </button>
         </>

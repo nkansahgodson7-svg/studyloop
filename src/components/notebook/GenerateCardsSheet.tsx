@@ -1,7 +1,7 @@
 "use client";
 
 import { sourceDisplay, sourceMetaDisplay } from "@/lib/client/source-display";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SheetFrame } from "@/components/ui/Sheet";
 import { GenerationProgress } from "@/components/ui/GenerationProgress";
 import { getJson } from "@/lib/client/api";
@@ -58,6 +58,16 @@ export default function GenerateCardsSheetContent({
   const [drafted, setDrafted] = useState(0);
   const [progressTotal, setProgressTotal] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+
+  // generateCards has no abort hook, so a late response must not touch a sheet
+  // that was already dismissed (or call onCommitted).
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   // Elapsed time only; the phases themselves come from server events.
   useEffect(() => {
@@ -195,6 +205,7 @@ export default function GenerateCardsSheetContent({
           setProgressTotal(progress.total);
         }
       );
+      if (!alive.current) return;
       const nextDrafts: DraftItem[] = body.drafts
         .map((draft, index) => ({
           key: index,
@@ -209,11 +220,12 @@ export default function GenerateCardsSheetContent({
       setSourceSummary(body.sourceSummary || "Selected sources");
       setStep("preview");
     } catch (err) {
+      if (!alive.current) return;
       const status = (err as { status?: number }).status;
       setError(status ? (err as Error).message : "Network error — try again.");
       setPhase(null);
     } finally {
-      setBusy(null);
+      if (alive.current) setBusy(null);
     }
   }
 
@@ -244,6 +256,7 @@ export default function GenerateCardsSheetContent({
           ...(focus.trim() ? { focus: focus.trim() } : {})
         })
       });
+      if (!alive.current) return;
       const body = (await res.json().catch(() => null)) as { error?: string; created?: number } | null;
       if (!res.ok) {
         setError(body?.error ?? `Could not save cards (${res.status})`);
@@ -251,9 +264,10 @@ export default function GenerateCardsSheetContent({
       }
       await onCommitted(typeof body?.created === "number" ? body.created : chosen.length);
     } catch {
+      if (!alive.current) return;
       setError("Network error — try again.");
     } finally {
-      setBusy(null);
+      if (alive.current) setBusy(null);
     }
   }
 

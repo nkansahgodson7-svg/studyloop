@@ -103,7 +103,7 @@ export default function AdminPage() {
   const detailRef = useRef<HTMLElement | null>(null);
   const detailOpen = useRef(false);
   const lastTrigger = useRef<HTMLElement | null>(null);
-  const { open } = useSheet();
+  const { open, close } = useSheet();
   const { toast } = useToast();
 
   const load = useCallback(async (mode: "initial" | "refresh" = "initial") => {
@@ -232,7 +232,7 @@ export default function AdminPage() {
     scrollTo("users");
   }
 
-  async function toggleDisabled(user: AdminUser) {
+  async function toggleDisabled(user: AdminUser): Promise<true | string> {
     setBusyId(user.id);
     setError(null);
     try {
@@ -244,17 +244,17 @@ export default function AdminPage() {
       if (res.ok) {
         toast(user.disabled ? "Account enabled" : "Account disabled");
         await load("refresh");
-        return;
+        return true;
       }
-      toast(await errorMessage(res, "Update failed"));
+      return await errorMessage(res, "Update failed");
     } catch {
-      toast("Network error — try again");
+      return "Network error — try again";
     } finally {
       setBusyId(null);
     }
   }
 
-  async function resetPassword(user: AdminUser) {
+  async function resetPassword(user: AdminUser): Promise<true | string | void> {
     setBusyId(user.id);
     setError(null);
     try {
@@ -263,6 +263,9 @@ export default function AdminPage() {
         | { temporaryPassword?: string; expiresAt?: string; error?: string }
         | null;
       if (res.ok && body?.temporaryPassword && body.expiresAt) {
+        // Replace the confirmation with the result so it lands at the root
+        // instead of stacking on top of the (now stale) confirm sheet.
+        close();
         open(
           <ResetResultSheet
             email={user.email}
@@ -273,15 +276,15 @@ export default function AdminPage() {
         await load("refresh");
         return;
       }
-      toast(body?.error ?? `Reset failed (${res.status})`);
+      return body?.error ?? `Reset failed (${res.status})`;
     } catch {
-      toast("Network error — try again");
+      return "Network error — try again";
     } finally {
       setBusyId(null);
     }
   }
 
-  async function deleteUser(user: AdminUser) {
+  async function deleteUser(user: AdminUser): Promise<true | string> {
     setBusyId(user.id);
     setError(null);
     try {
@@ -290,11 +293,11 @@ export default function AdminPage() {
         setSelectedId(null);
         toast("User deleted");
         await load("refresh");
-        return;
+        return true;
       }
-      toast(await errorMessage(res, "Delete failed"));
+      return await errorMessage(res, "Delete failed");
     } catch {
-      toast("Network error — try again");
+      return "Network error — try again";
     } finally {
       setBusyId(null);
     }
@@ -313,7 +316,7 @@ export default function AdminPage() {
         }
         label={disabling ? "Disable account" : "Enable account"}
         danger={disabling}
-        onConfirm={() => void toggleDisabled(user)}
+        onConfirm={() => toggleDisabled(user)}
       />
     );
   }
@@ -330,7 +333,7 @@ export default function AdminPage() {
         body={`Generate a temporary password for ${displayName(user.email)}? Their existing sessions will be signed out, and they must choose a new password at their first sign-in.`}
         label="Generate password"
         danger={false}
-        onConfirm={() => void resetPassword(user)}
+        onConfirm={() => resetPassword(user)}
       />
     );
   }
@@ -342,7 +345,7 @@ export default function AdminPage() {
         sub={user.email}
         body={`This permanently removes ${displayName(user.email)}, their notebooks, sources, cards, and review history. This cannot be undone.`}
         label="Delete user"
-        onConfirm={() => void deleteUser(user)}
+        onConfirm={() => deleteUser(user)}
       />
     );
   }

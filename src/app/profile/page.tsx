@@ -173,7 +173,7 @@ export default function ProfilePage() {
  * reaches the button inside the sheet.
  */
 function KeySheet({ hasKey, onSaved }: { hasKey: boolean; onSaved: () => void }) {
-  const { close } = useSheet();
+  const { close, back } = useSheet();
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -277,7 +277,7 @@ function KeySheet({ hasKey, onSaved }: { hasKey: boolean; onSaved: () => void })
               )}
             </button>
           ) : null}
-          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={close}>
+          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={back}>
             Cancel
           </button>
         </>
@@ -288,7 +288,7 @@ function KeySheet({ hasKey, onSaved }: { hasKey: boolean; onSaved: () => void })
 
 /** Change-password form in a sheet, so Settings keeps its place. The /change-password page stays for the forced-change flow. */
 function PasswordSheet() {
-  const { close } = useSheet();
+  const { close, back } = useSheet();
   const { toast } = useToast();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -369,7 +369,7 @@ function PasswordSheet() {
               "Update password"
             )}
           </button>
-          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={close}>
+          <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={back}>
             Cancel
           </button>
         </>
@@ -575,9 +575,24 @@ function SettingsSheet() {
 }
 
 function AvatarSheet() {
-  const { close } = useSheet();
+  const { close, back } = useSheet();
   const { toast } = useToast();
   const current = useAvatar();
+  const [saving, setSaving] = useState<string | null>(null);
+
+  async function pick(id: string) {
+    if (saving !== null) return;
+    setSaving(id);
+    const saved = await chooseAvatar(id);
+    if (!saved) {
+      toast("Could not save your avatar");
+      setSaving(null);
+      return;
+    }
+    toast("Avatar updated");
+    close();
+  }
+
   return (
     <SheetFrame
       title="Choose your avatar"
@@ -592,22 +607,39 @@ function AvatarSheet() {
                     key={a.id}
                     type="button"
                     className={`avatar-pick${a.id === current.id ? " is-selected" : ""}`}
+                    style={{ position: "relative" }}
                     aria-pressed={a.id === current.id}
                     aria-label={`${gender} avatar ${a.id}`}
-                    onClick={() => {
-                      close();
-                      void chooseAvatar(a.id).then((saved) => {
-                        if (!saved) toast("Could not save your avatar");
-                      });
-                    }}
+                    disabled={saving !== null}
+                    aria-busy={saving === a.id}
+                    onClick={() => void pick(a.id)}
                   >
                     <Avatar spec={a} />
+                    {saving === a.id ? (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          display: "grid",
+                          placeItems: "center",
+                          background: "rgba(13, 16, 24, 0.35)"
+                        }}
+                      >
+                        <span className="spinner" />
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>
             </section>
           ))}
         </div>
+      }
+      foot={
+        <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={back}>
+          Cancel
+        </button>
       }
     />
   );

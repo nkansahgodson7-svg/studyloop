@@ -16,9 +16,25 @@ import { Icon } from "@/components/ui/icons";
 interface SheetApi {
   open: (node: ReactNode) => void;
   close: () => void;
+  /** Pops one level of the stack; closes the sheet when already at the root. */
+  back: () => void;
+  /** 1 at the root sheet, 2+ for a sheet opened from another sheet. */
+  depth: number;
 }
 
-const SheetContext = createContext<SheetApi>({ open: () => undefined, close: () => undefined });
+interface SheetEntry {
+  node: ReactNode;
+  /** Forces a remount when the entry changes, so entry animations replay. */
+  id: number;
+  anim: "none" | "push" | "pop";
+}
+
+const SheetContext = createContext<SheetApi>({
+  open: () => undefined,
+  close: () => undefined,
+  back: () => undefined,
+  depth: 1
+});
 
 export function useSheet(): SheetApi {
   return useContext(SheetContext);
@@ -50,7 +66,10 @@ export function SheetProvider({
   /** Changes on a route commit; an open sheet must not survive into the next screen. */
   routeKey?: string;
 }) {
-  const [node, setNode] = useState<ReactNode | null>(null);
+  const [stack, setStack] = useState<SheetEntry[]>([]);
+  const entryId = useRef(0);
+  const entry = stack[stack.length - 1] ?? null;
+  const activeId = entry?.id ?? null;
   const [isOpen, setIsOpen] = useState(false);
   const [dragMode, setDragMode] = useState<DragMode>("none");
   const isOpenRef = useRef(false);
@@ -60,6 +79,7 @@ export function SheetProvider({
   const openFrame = useRef<number | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragModeRef = useRef<DragMode>("none");
+  const cancelDragRef = useRef<(() => void) | null>(null);
 
   const updateDragMode = useCallback((next: DragMode) => {
     dragModeRef.current = next;
@@ -99,10 +119,12 @@ export function SheetProvider({
         clearTimeout(closeTimer.current);
         closeTimer.current = null;
       }
-      // A sheet opened from inside another sheet replaces the content but
-      // keeps the focus saved from the element that opened the stack.
+      const id = ++entryId.current;
+      // A sheet opened from inside another sheet goes on top of it and keeps
+      // the focus saved from the element that opened the stack.
       if (isOpenRef.current) {
-        setNode(next);
+        cancelDragRef.current?.();
+        setStack((current) => [...current, { node: next, id, anim: "push" }]);
         return;
       }
       if (openFrame.current !== null) {
@@ -113,7 +135,7 @@ export function SheetProvider({
       lastFocused.current = document.activeElement as HTMLElement | null;
       updateDragMode("none");
       clearDragVars();
-      setNode(next);
+      setStack([{ node: next, id, anim: "none" }]);
       openFrame.current = requestAnimationFrame(() => {
         openFrame.current = null;
         if (!isOpenRef.current) return;
@@ -121,7 +143,7 @@ export function SheetProvider({
         setIsOpen(true);
       });
     },
-    [clearDragVars, focusFirstControl, updateDragMode]
+    [clearDragVars, updateDragMode]
   );
 
   // Lazily loaded sheets (next/dynamic) render nothing on their first commit,
@@ -142,7 +164,7 @@ export function SheetProvider({
     });
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [focusFirstControl, isOpen, node]);
+  }, [activeId, focusFirstControl, isOpen]);
 
   const close = useCallback(() => {
     if (openFrame.current !== null) {
@@ -159,9 +181,24 @@ export function SheetProvider({
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
-      setNode(null);
+      setStack([]);
     }, CLOSE_MS);
   }, [updateDragMode]);
+
+  const back = useCallback(() => {
+    if (!isOpenRef.current) return;
+    if (stack.length <= 1) {
+      close();
+      return;
+    }
+    cancelDragRef.current?.();
+    const id = ++entryId.current;
+    // Remount the parent with a new id so it slides back in from the left.
+    setStack((current) => {
+      const parent = current[current.length - 2];
+      return parent ? [...current.slice(0, -2), { ...parent, id, anim: "pop" }] : current;
+    });
+  }, [close, stack.length]);
 
   // A sheet belongs to the screen that opened it. Close it before the next
   // route paints so it cannot sit over (or block) the incoming transition.
@@ -202,8 +239,8 @@ export function SheetProvider({
   useLayoutEffect(() => {
     const page = pageRef?.current;
     if (!page) return;
-    page.classList.toggle("is-sheet-layer", node !== null);
-  }, [node, pageRef]);
+    page.classList.toggle("is-sheet-layer", activeId !== null);
+  }, [activeId, pageRef]);
 
   useEffect(
     () => () => {
@@ -232,7 +269,7 @@ export function SheetProvider({
       if (!panel) return;
       const nodes = Array.from(
         panel.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href]'
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
         )
       ).filter((el) => el.offsetParent !== null);
       if (!nodes.length) return;
@@ -286,7 +323,7 @@ export function SheetProvider({
       // vertical drag gesture, and its X transition stays intact.
       if (drawerIsDesktop(panel)) return null;
       if (target.closest(".sheet__grab")) return panel;
-      if (target.closest(".sheet__head") && !target.closest("button, a, input, textarea, select")) {
+      if (target.closest(".sheet__head") && !target.closest("button, a, input, textarea, select, [role='button'], [data-sheet-no-drag]")) {
         return panel;
       }
       const body = target.closest(".sheet__body");
@@ -314,7 +351,18 @@ export function SheetProvider({
         clearTimeout(settleTimer.current);
         settleTimer.current = null;
       }
+      // Drop a finished or running swap animation for good; it would replay
+      // once the drag ends.
+      setStack((all) => all.map((sheet) => (sheet.anim === "none" ? sheet : { ...sheet, anim: "none" })));
       updateDragMode("dragging");
+    };
+
+    // A sheet pushed or popped mid-drag replaces the panel under the finger.
+    cancelDragRef.current = () => {
+      if (!drag) return;
+      drag = null;
+      clearDragVars();
+      updateDragMode("none");
     };
 
     const finishDrag = (current: DragState, cancelled: boolean) => {
@@ -470,6 +518,7 @@ export function SheetProvider({
     root.addEventListener("touchcancel", onTouchEnd, { passive: true });
 
     return () => {
+      cancelDragRef.current = null;
       root.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerEnd);
@@ -482,17 +531,24 @@ export function SheetProvider({
   }, [clearDragVars, close, pageRef, updateDragMode]);
 
   return (
-    <SheetContext.Provider value={{ open, close }}>
+    <SheetContext.Provider value={{ open, close, back, depth: stack.length }}>
       <div
         ref={rootRef}
         className={`sheet-root${isOpen ? " is-open" : ""}${
           dragMode === "dragging" ? " is-dragging" : dragMode === "settling" ? " is-settling" : ""
         }`}
       >
-        {node !== null ? (
+        {entry !== null ? (
           <>
             <div className="sheet-scrim" onClick={close} />
-            {node}
+            <div
+              key={entry.id}
+              className={`sheet-view${
+                entry.anim === "push" ? " is-swapped" : entry.anim === "pop" ? " is-pop" : ""
+              }`}
+            >
+              {entry.node}
+            </div>
           </>
         ) : null}
       </div>
@@ -518,12 +574,17 @@ export function SheetFrame({
   onSubmit?: (data: FormData) => void;
   className?: string;
 }) {
-  const { close } = useSheet();
+  const { close, back, depth } = useSheet();
   return (
     <div className={`sheet-panel ${className}`} role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
       <div className="sheet__grab" aria-hidden="true" />
       <div className="sheet__head">
-        <div>
+        {depth > 1 ? (
+          <button className="icon-btn" type="button" onClick={back} aria-label="Back">
+            <Icon name="back" />
+          </button>
+        ) : null}
+        <div className="grow">
           <h2 className="sheet__title" id="sheetTitle">
             {title}
           </h2>

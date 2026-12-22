@@ -9,12 +9,11 @@ import { useToast } from "@/components/ui/Toast";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Icon } from "@/components/ui/icons";
 import {
-  saveQuizAnswers,
   startQuizAttempt,
-  submitQuizAttempt,
   type QuizAttemptState,
   type QuizExamMeta
 } from "@/lib/client/quiz";
+import { fetchWithRetry, requestErrorMessage } from "@/lib/client/fetch-retry";
 import type { QuizAnswers, QuizKind, QuizPublicItem } from "@/lib/quiz";
 import { invalidateNotebook } from "@/lib/client/notebook-data";
 
@@ -84,22 +83,40 @@ export default function QuizTakePage() {
     })();
   }, [examId, router]);
 
+  // Autosave with retry: network failures and 5xx are retried so a flaky
+  // connection doesn't silently lose the user's answers. The final save before
+  // submit uses the same policy; if it fails we show an error and do NOT submit.
+  const saveWithRetry = useCallback(
+    async (attemptId: number, payload: QuizAnswers) => {
+      const res = await fetchWithRetry(`/api/quiz-attempts/${attemptId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ answers: payload })
+      }, { attempts: 3, timeoutMs: 10_000 });
+      return (await res.json()) as { saved: boolean; expired: boolean; remainingSeconds: number | null };
+    },
+    []
+  );
+
   // Autosave, debounced so typing a short answer does not spam the route.
   useEffect(() => {
     if (!attempt) return;
     const timer = setTimeout(() => {
-      void saveQuizAnswers(attempt.id, answers)
+      void saveWithRetry(attempt.id, answers)
         .then((saved) => {
           if (saved.expired) {
             void submit(true);
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          // Autosave errors are quiet by design; the final save before submit
+          // will surface them. But if the user navigates away, at least the
+          // in-memory answersRef.current is preserved for the leave/back flows.
+        });
     }, 700);
     return () => clearTimeout(timer);
-    // submit is stable enough for this effect; it reads refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answers, attempt]);
+  }, [answers, attempt, saveWithRetry]);
 
   const submit = useCallback(
     async (auto = false) => {
@@ -109,8 +126,11 @@ export default function QuizTakePage() {
       setBusy(true);
       sheet.close();
       try {
-        await saveQuizAnswers(current.id, answersRef.current).catch(() => undefined);
-        await submitQuizAttempt(current.id);
+        // Final save with retry; if this fails we must NOT submit.
+        await saveWithRetry(current.id, answersRef.current);
+        await fetchWithRetry(`/api/quiz-attempts/${current.id}/submit`, {
+          method: "POST"
+        }, { attempts: 3, timeoutMs: 15_000 });
         // The Overview shows the latest score, so do not serve a stale bundle.
         invalidateNotebook(notebookId);
         if (auto) toast("Time is up — quiz submitted");
@@ -118,11 +138,11 @@ export default function QuizTakePage() {
       } catch (err) {
         submittedRef.current = false;
         setBusy(false);
-        toast((err as Error).message || "Could not submit the quiz");
+        toast(requestErrorMessage(err, "Could not submit the quiz"));
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [router, sheet, toast]
+    [router, sheet, toast, saveWithRetry]
   );
 
   // Countdown: derive from a fixed deadline so a background tab cannot drift.
@@ -196,7 +216,7 @@ export default function QuizTakePage() {
     void (async () => {
       const current = attemptRef.current;
       if (current) {
-        await saveQuizAnswers(current.id, answersRef.current).catch(() => undefined);
+        await saveWithRetry(current.id, answersRef.current).catch(() => undefined);
       }
       const href = `/notebooks/${notebookId}/quiz/${examId}`;
       router.push(href);

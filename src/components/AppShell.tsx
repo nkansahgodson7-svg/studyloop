@@ -142,8 +142,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <span className="sr-only" role="status" aria-live="polite">
           {pending && pendingTarget ? `Opening ${titleFor(pendingTarget)}` : ""}
         </span>
-        <SheetProvider pageRef={pageRef} routeKey={pathname}>
-          <ToastProvider>
+        {/* Toasts wrap the sheet provider: sheet content renders outside the
+            provider's children, so the reverse order made useToast() a no-op. */}
+        <ToastProvider>
+          <SheetProvider pageRef={pageRef} routeKey={pathname}>
             <main className="view" ref={pageRef}>
               <div ref={viewRef}>{children}</div>
               {exit !== null ? (
@@ -167,8 +169,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               ) : null}
             </main>
             <TabBar />
-          </ToastProvider>
-        </SheetProvider>
+          </SheetProvider>
+        </ToastProvider>
       </div>
     </NavDirectionContext.Provider>
   );

@@ -33,29 +33,48 @@ function dateLabel(iso: string): string {
 
 /** Owns its input and busy state: the sheet keeps a snapshot of its node. */
 function RenameSheet({ title, onSave }: { title: string; onSave: (title: string) => Promise<void> }) {
+  const { close } = useSheet();
+  const { toast } = useToast();
   const [value, setValue] = useState(title);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const trimmed = value.trim();
+
+  async function handleSave() {
+    if (trimmed.length === 0 || trimmed === title || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(trimmed);
+      toast("Renamed");
+      close();
+    } catch {
+      setError("Couldn't rename it. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <SheetFrame
       title="Rename"
       formId="renameArtifactForm"
-      onSubmit={() => {
-        if (trimmed.length === 0 || saving) return;
-        setSaving(true);
-        void onSave(trimmed).finally(() => setSaving(false));
-      }}
+      onSubmit={() => void handleSave()}
       body={
-        <label className="field">
-          <span className="label">Title</span>
-          <input
-            className="input"
-            value={value}
-            maxLength={80}
-            autoFocus
-            onChange={(event) => setValue(event.target.value)}
-          />
-        </label>
+        <>
+          <label className="field">
+            <span className="label">Title</span>
+            <input
+              className="input"
+              value={value}
+              maxLength={80}
+              autoFocus
+              onChange={(event) => setValue(event.target.value)}
+              disabled={saving}
+            />
+          </label>
+          {error ? <p className="form-error" role="alert" style={{ marginTop: 10 }}>{error}</p> : null}
+        </>
       }
       foot={
         <button
@@ -63,9 +82,96 @@ function RenameSheet({ title, onSave }: { title: string; onSave: (title: string)
           type="submit"
           form="renameArtifactForm"
           disabled={trimmed.length === 0 || trimmed === title || saving}
+          aria-busy={saving}
         >
-          {saving ? "Saving…" : "Save title"}
+          {saving ? (
+            <>
+              <span className="spinner" /> Saving…
+            </>
+          ) : (
+            "Save title"
+          )}
         </button>
+      }
+    />
+  );
+}
+
+/** Owns its busy/error state too: the sheet keeps a snapshot of its node. */
+function DeleteSheet({
+  title,
+  kindLabel,
+  onDelete,
+  onDeleted
+}: {
+  title: string;
+  kindLabel: string;
+  onDelete: () => Promise<void>;
+  onDeleted: () => void;
+}) {
+  const { back, close } = useSheet();
+  const { toast } = useToast();
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    if (deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await onDelete();
+    } catch {
+      setError("Couldn’t delete it. Try again.");
+      setDeleting(false);
+      return;
+    }
+    toast(`Deleted “${title}”`);
+    close();
+    onDeleted();
+  }
+
+  return (
+    <SheetFrame
+      title={`Delete “${title}”?`}
+      sub={kindLabel}
+      body={
+        <>
+          <p className="small">
+            Every version is removed. The chat that made it keeps its messages.
+          </p>
+          {error ? (
+            <p className="form-error" role="alert" style={{ marginTop: 10 }}>
+              {error}
+            </p>
+          ) : null}
+        </>
+      }
+      foot={
+        <>
+          <button
+            className="btn btn--danger btn--block"
+            type="button"
+            disabled={deleting}
+            aria-busy={deleting}
+            onClick={() => void confirm()}
+          >
+            {deleting ? (
+              <>
+                <span className="spinner" /> Deleting…
+              </>
+            ) : (
+              `Delete ${kindLabel.toLowerCase()}`
+            )}
+          </button>
+          <button
+            className="btn btn--ghost btn--sm btn--block"
+            type="button"
+            disabled={deleting}
+            onClick={back}
+          >
+            Keep it
+          </button>
+        </>
       }
     />
   );
@@ -129,13 +235,8 @@ export default function ArtifactPage() {
       <RenameSheet
         title={data.artifact.title}
         onSave={async (title) => {
-          try {
-            const artifact = await renameArtifact(artifactId, title);
-            setData((prev) => (prev ? { ...prev, artifact } : prev));
-            sheet.close();
-          } catch {
-            toast("Couldn’t rename it. Try again.");
-          }
+          const artifact = await renameArtifact(artifactId, title);
+          setData((prev) => (prev ? { ...prev, artifact } : prev));
         }}
       />
     );
@@ -144,42 +245,19 @@ export default function ArtifactPage() {
   function confirmDelete() {
     if (!data) return;
     const title = data.artifact.title;
+    const kindLabel = ARTIFACT_KIND_LABELS[data.artifact.kind];
     sheet.open(
-      <SheetFrame
-        title={`Delete “${title}”?`}
-        sub={ARTIFACT_KIND_LABELS[data.artifact.kind]}
-        body={
-          <p className="small">
-            Every version is removed. The chat that made it keeps its messages.
-          </p>
-        }
-        foot={
-          <>
-            <button
-              className="btn btn--danger btn--block"
-              type="button"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    await deleteArtifact(artifactId);
-                    sheet.close();
-                    toast(`Deleted “${title}”`);
-                    const href = `/notebooks/${notebookId}?tab=notes`;
-                    startOptimisticNav(href);
-                    router.replace(href);
-                  } catch {
-                    toast("Couldn’t delete it. Try again.");
-                  }
-                })();
-              }}
-            >
-              Delete {ARTIFACT_KIND_LABELS[data.artifact.kind].toLowerCase()}
-            </button>
-            <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={() => sheet.close()}>
-              Keep it
-            </button>
-          </>
-        }
+      <DeleteSheet
+        title={title}
+        kindLabel={kindLabel}
+        onDelete={async () => {
+          await deleteArtifact(artifactId);
+        }}
+        onDeleted={() => {
+          const href = `/notebooks/${notebookId}?tab=notes`;
+          startOptimisticNav(href);
+          router.replace(href);
+        }}
       />
     );
   }

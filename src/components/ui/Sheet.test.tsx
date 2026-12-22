@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { SheetFrame, SheetProvider, useSheet } from './Sheet';
 
 function DelayedSheet() {
@@ -30,6 +30,8 @@ function Harness() {
     </button>
   );
 }
+
+afterEach(cleanup);
 
 describe('Sheet focus', () => {
   it('moves focus into a lazily loaded sheet once its panel mounts', async () => {
@@ -79,5 +81,55 @@ describe('Sheet focus', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     expect(classesAtFocus).not.toMatch(/is-open|is-dragging/);
     expect(root.style.getPropertyValue('--sheet-drag')).toBe('');
+  });
+
+  it('goes back to the parent sheet, then closes and returns focus to the opener', async () => {
+    function Child() {
+      return <SheetFrame title="Password" body={<input aria-label="New password" />} />;
+    }
+    function Parent() {
+      const { open } = useSheet();
+      return (
+        <SheetFrame
+          title="Settings"
+          body={
+            <button type="button" onClick={() => open(<Child />)}>
+              Password
+            </button>
+          }
+        />
+      );
+    }
+    function Opener() {
+      const { open } = useSheet();
+      return (
+        <button type="button" onClick={() => open(<Parent />)}>
+          Open settings
+        </button>
+      );
+    }
+    const { getByText, getByLabelText, queryByLabelText, container } = render(
+      <SheetProvider>
+        <Opener />
+      </SheetProvider>
+    );
+    const trigger = getByText('Open settings');
+    const title = () => container.querySelector('.sheet__title')?.textContent;
+    trigger.focus();
+    fireEvent.click(trigger);
+    await waitFor(() => expect(container.querySelector('.sheet-root')?.className).toContain('is-open'));
+    expect(queryByLabelText('Back')).toBeNull();
+
+    fireEvent.click(getByText('Password'));
+    expect(title()).toBe('Password');
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText('New password')));
+
+    fireEvent.click(getByLabelText('Back'));
+    expect(title()).toBe('Settings');
+    expect(queryByLabelText('Back')).toBeNull();
+
+    fireEvent.click(getByLabelText('Close'));
+    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(container.querySelector('.sheet-panel')).toBeNull());
   });
 });

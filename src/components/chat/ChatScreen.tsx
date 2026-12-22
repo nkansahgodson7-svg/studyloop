@@ -56,6 +56,12 @@ const SUGGESTIONS = [
 
 /** Distance from the end that still counts as "reading the latest". */
 const STICK_GAP_PX = 90;
+/**
+ * Once the reader has scrolled up, only being this close to the end resumes
+ * following. Without it, a small nudge would be re-pinned by the tolerance
+ * above and the next token would drag the answer back down.
+ */
+const RESUME_GAP_PX = 8;
 /** The jump button appears only once the reader is clearly away from the end. */
 const SHOW_JUMP_GAP_PX = 240;
 
@@ -124,6 +130,9 @@ export default function ChatScreen({
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const stickRef = useRef(true);
+  // Set when the reader scrolls away mid-answer; clears only when they come
+  // back to the end (or ask for it with the jump button).
+  const pausedRef = useRef(false);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const loadingOlderRef = useRef(false);
   const messagesRef = useRef<ChatMessage[]>([]);
@@ -134,6 +143,10 @@ export default function ChatScreen({
   // A tap on the jump button scrolls smoothly; its own scroll events must not
   // bring the button back while it travels.
   const jumpingRef = useRef(false);
+  // Where our own auto-follow last put the scroller. Its scroll event must not
+  // be read as the reader choosing the end, or a nudge upward gets re-pinned a
+  // token later.
+  const autoScrollTargetRef = useRef<number | null>(null);
   // Token deltas are coalesced into one state update per frame: every update
   // re-parses the whole growing answer as Markdown, which is the screen's most
   // expensive render.
@@ -226,6 +239,10 @@ export default function ChatScreen({
     setMissing(false);
     setTurnError(null);
     setStream(null);
+    // A fresh conversation always opens on its latest message.
+    pausedRef.current = false;
+    stickRef.current = true;
+    autoScrollTargetRef.current = null;
 
     void (async () => {
       try {
@@ -292,32 +309,72 @@ export default function ChatScreen({
     const scroller = rootRef.current?.closest(".screen") as HTMLElement | null;
     if (!scroller) return;
     scrollerRef.current = scroller;
+    const pauseFollowing = () => {
+      pausedRef.current = true;
+      stickRef.current = false;
+      // The reader is clearly moving away; offer the way back immediately
+      // instead of waiting for the scroll to leave the sticky zone.
+      setAtBottom(false);
+    };
     const onScroll = () => {
+      // Skip the scroll event our own auto-follow produced. Treating it as the
+      // reader's would re-pin them right after they scrolled up, and the next
+      // token would drag the answer back down under their finger.
+      const expected = autoScrollTargetRef.current;
+      if (expected !== null) {
+        autoScrollTargetRef.current = null;
+        if (Math.abs(scroller.scrollTop - expected) <= 1) return;
+      }
       const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       if (jumpingRef.current) {
         // Mid-jump: only arriving at the end changes anything.
         if (gap < STICK_GAP_PX) jumpingRef.current = false;
         return;
       }
-      stickRef.current = gap < STICK_GAP_PX;
-      // Two thresholds, so the button does not blink on and off while an
-      // answer streams in near the end.
-      setAtBottom((was) => (was ? gap < SHOW_JUMP_GAP_PX : gap < STICK_GAP_PX));
+      const wasPaused = pausedRef.current;
+      const nearEnd = gap < (wasPaused ? RESUME_GAP_PX : STICK_GAP_PX);
+      if (nearEnd) pausedRef.current = false;
+      stickRef.current = nearEnd;
+      // Hysteresis hides the button near the end, but never while the reader
+      // is paused above it: then it is the only way back.
+      setAtBottom((was) =>
+        nearEnd ? true : was && !wasPaused && gap < SHOW_JUMP_GAP_PX
+      );
       if (scroller.scrollTop < 70) {
         void loadOlderRef.current();
       }
     };
-    // Any touch or wheel input hands control back to the reader.
-    const stopJump = () => {
+    // Scrolling up is the reader taking over. Unpin on the input itself, before
+    // its scroll event lands: waiting for the scroll event let a token arriving
+    // mid-gesture snap the thread back to the end, so the reader had to keep
+    // scrolling up again and again.
+    const canScrollUp = () => scroller.scrollHeight - scroller.clientHeight > 4;
+    let touchY: number | null = null;
+    const onWheel = (event: WheelEvent) => {
       jumpingRef.current = false;
+      if (event.deltaY < 0 && canScrollUp()) pauseFollowing();
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      jumpingRef.current = false;
+      touchY = event.touches[0]?.clientY ?? null;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY ?? null;
+      // A downward finger drags the page up, away from the end.
+      if (y !== null && touchY !== null && y > touchY + 1 && canScrollUp()) {
+        pauseFollowing();
+      }
+      touchY = y;
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    scroller.addEventListener("wheel", stopJump, { passive: true });
-    scroller.addEventListener("touchstart", stopJump, { passive: true });
+    scroller.addEventListener("wheel", onWheel, { passive: true });
+    scroller.addEventListener("touchstart", onTouchStart, { passive: true });
+    scroller.addEventListener("touchmove", onTouchMove, { passive: true });
     return () => {
       scroller.removeEventListener("scroll", onScroll);
-      scroller.removeEventListener("wheel", stopJump);
-      scroller.removeEventListener("touchstart", stopJump);
+      scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("touchstart", onTouchStart);
+      scroller.removeEventListener("touchmove", onTouchMove);
     };
   }, [conversation?.id, isDraft]);
 
@@ -328,8 +385,15 @@ export default function ChatScreen({
     // thread at its true end, so the jump-to-latest button stays hidden until
     // the reader actually scrolls up.
     const toEnd = () => {
-      if (stickRef.current && scrollerRef.current === scroller) {
-        scroller.scrollTop = scroller.scrollHeight;
+      // While the jump button's smooth scroll runs, let it finish; snapping
+      // scrollTop would fight it and make the jump feel like a lurch.
+      if (!stickRef.current || jumpingRef.current || scrollerRef.current !== scroller) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop = scroller.scrollHeight;
+      // Remember where the scroller actually landed (scrollTop is clamped to
+      // the scrollable range) so onScroll can identify this event as ours.
+      if (scroller.scrollTop !== before) {
+        autoScrollTargetRef.current = scroller.scrollTop;
       }
     };
     toEnd();
@@ -345,6 +409,7 @@ export default function ChatScreen({
     const controller = new AbortController();
     abortRef.current = controller;
     setTurnError(null);
+    pausedRef.current = false;
     stickRef.current = true;
     setAtBottom(true);
     setStream({ ...seed, text: "", grounding: null, sources: [], quiz: null, artifact: null });
@@ -735,6 +800,7 @@ export default function ChatScreen({
               aria-label="Jump to latest message"
               onClick={() => {
                 const scroller = scrollerRef.current;
+                pausedRef.current = false;
                 stickRef.current = true;
                 setAtBottom(true);
                 if (!scroller) return;

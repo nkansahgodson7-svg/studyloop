@@ -26,13 +26,93 @@ function attemptMeta(attempt: QuizAttemptSummary): string {
   return [score != null ? `${score}%` : "Not graded", date, duration].filter(Boolean).join(" · ");
 }
 
+/**
+ * Owns its own busy state: the sheet keeps a snapshot of the node it was opened
+ * with, so the confirm button must re-render itself to show progress.
+ */
+function DeleteQuizSheet({
+  examId,
+  title,
+  onDeleted
+}: {
+  examId: number;
+  title: string;
+  onDeleted: () => void;
+}) {
+  const { close } = useSheet();
+  const { toast } = useToast();
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    if (deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteQuiz(examId);
+      // Only leave the sheet once the server has actually deleted it.
+      close();
+      toast("Quiz deleted");
+      onDeleted();
+    } catch (err) {
+      setError((err as Error).message || "Could not delete the quiz. Try again.");
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <SheetFrame
+      title="Delete this quiz?"
+      sub={title}
+      body={
+        <>
+          <p className="small">
+            The questions and every attempt will be removed. Flashcards you already added are kept.
+          </p>
+          {error ? (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </>
+      }
+      foot={
+        <>
+          <button
+            className="btn btn--primary btn--block"
+            type="button"
+            disabled={deleting}
+            aria-busy={deleting}
+            onClick={() => void confirm()}
+          >
+            {deleting ? (
+              <>
+                <span className="spinner" /> Deleting…
+              </>
+            ) : (
+              "Delete exam"
+            )}
+          </button>
+          <button
+            className="btn btn--ghost btn--sm btn--block"
+            type="button"
+            disabled={deleting}
+            onClick={close}
+          >
+            Cancel
+          </button>
+        </>
+      }
+    />
+  );
+}
+
 export default function QuizExamPage() {
   const params = useParams<{ id: string; examId: string }>();
   const notebookId = Number(params.id);
   const examId = Number(params.examId);
   const router = useRouter();
   const sheet = useSheet();
-  const { toast } = useToast();
   const [data, setData] = useState<QuizDetailResponse | null>(null);
   const [status, setStatus] = useState<Status>("loading");
   const [error, setError] = useState<string | null>(null);
@@ -74,41 +154,14 @@ export default function QuizExamPage() {
   function confirmDelete() {
     if (!data) return;
     sheet.open(
-      <SheetFrame
-        title="Delete this quiz?"
-        sub={data.exam.title}
-        body={
-          <p className="small">
-            The questions and every attempt will be removed. Flashcards you already added are kept.
-          </p>
-        }
-        foot={
-          <>
-            <button
-              className="btn btn--primary btn--block"
-              type="button"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    await deleteQuiz(examId);
-                    sheet.close();
-                    toast("Quiz deleted");
-                    const href = `/notebooks/${notebookId}?tab=quiz`;
-                    startOptimisticNav(href);
-                    router.replace(href);
-                  } catch {
-                    toast("Could not delete the quiz. Try again.");
-                  }
-                })();
-              }}
-            >
-              Delete exam
-            </button>
-            <button className="btn btn--ghost btn--sm btn--block" type="button" onClick={() => sheet.close()}>
-              Cancel
-            </button>
-          </>
-        }
+      <DeleteQuizSheet
+        examId={examId}
+        title={data.exam.title}
+        onDeleted={() => {
+          const href = `/notebooks/${notebookId}?tab=quiz`;
+          startOptimisticNav(href);
+          router.replace(href);
+        }}
       />
     );
   }
