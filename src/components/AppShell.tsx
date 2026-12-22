@@ -34,7 +34,8 @@ export function useNavDirection(): NavDirection {
   return useContext(NavDirectionContext).dir;
 }
 
-const EXIT_DURATION: Record<NavDirection, number> = { push: 340, pop: 300, fade: 220, none: 0 };
+// Matches `--dur-2` (220ms) in globals.css, the shared route-transition duration.
+const EXIT_DURATION: Record<NavDirection, number> = { push: 220, pop: 220, fade: 220, none: 0 };
 
 /**
  * How long a navigation may take before the shell takes over with a
@@ -134,14 +135,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         <span className="sr-only" role="status" aria-live="polite">
           {pending && pendingTarget ? `Opening ${titleFor(pendingTarget)}` : ""}
         </span>
-        <SheetProvider pageRef={pageRef}>
+        <SheetProvider pageRef={pageRef} routeKey={pathname}>
           <ToastProvider>
             <main className="view" ref={pageRef}>
               <div ref={viewRef}>{children}</div>
               {exit !== null ? (
                 <div
                   key={exit.key}
-                  className={`screen screen--${exit.dir === "pop" ? "pop-out" : ""}`}
+                  className={`screen screen--${exit.dir}-out`}
                   aria-hidden="true"
                   inert
                   style={{

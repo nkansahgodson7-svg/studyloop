@@ -7,6 +7,7 @@ import { useSheet } from "@/components/ui/Sheet";
 import { useToast } from "@/components/ui/Toast";
 import { Icon, plural } from "@/components/ui/icons";
 import { RowSkeletonList } from "@/components/ui/Skeleton";
+import { SkeletonSwap } from "@/components/ui/SkeletonSwap";
 import type { NotebookSource } from "@/lib/client/notebook-data";
 import { listQuizzes } from "@/lib/client/quiz";
 import { lastSeen } from "@/lib/client/api";
@@ -90,6 +91,7 @@ export default function ExamListPanel({
         </button>
       </div>
 
+      <SkeletonSwap loading={exams === null && !error} skeleton={<RowSkeletonList count={2} />}>
       {error ? (
         <div className="empty" style={{ borderStyle: "solid", background: "var(--surface)" }}>
           <p className="h3">Couldn’t load quizzes</p>
@@ -98,9 +100,7 @@ export default function ExamListPanel({
             Try again
           </button>
         </div>
-      ) : exams === null ? (
-        <RowSkeletonList count={2} />
-      ) : exams.length === 0 ? (
+      ) : exams !== null && exams.length === 0 ? (
         <div className="empty">
           <Icon name="quiz" size={26} />
           <p className="h3">No quizzes yet</p>
@@ -113,7 +113,7 @@ export default function ExamListPanel({
         </div>
       ) : (
         <div className="rows">
-          {exams.map((exam) => {
+          {(exams ?? []).map((exam) => {
             const href = `/notebooks/${notebookId}/quiz/${exam.id}`;
             return (
               <Link
@@ -142,6 +142,7 @@ export default function ExamListPanel({
           })}
         </div>
       )}
+      </SkeletonSwap>
 
       <div className="ai-note">
         <Icon name="sparkle" size={16} className="i-sparkle" /> Questions are written only from{" "}

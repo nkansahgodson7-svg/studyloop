@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
+import { SkeletonSwap } from "@/components/ui/SkeletonSwap";
 import { authRedirectFor, lastSeen } from "@/lib/client/api";
 import { startOptimisticNav } from "@/lib/client/optimistic-nav";
 import {
@@ -69,13 +70,17 @@ export default function NotesPanel({ notebookId }: { notebookId: number }) {
         </p>
       ) : null}
 
-      {items === null ? (
-        <div className="stack--8" role="status" aria-busy="true">
-          <span className="sr-only">Loading notes…</span>
-          <div className="skeleton" style={{ height: 66 }} />
-          <div className="skeleton" style={{ height: 66 }} />
-        </div>
-      ) : items.length === 0 && !error ? (
+      <SkeletonSwap
+        loading={items === null}
+        skeleton={
+          <div className="stack--8" role="status" aria-busy="true">
+            <span className="sr-only">Loading notes…</span>
+            <div className="skeleton" style={{ height: 66 }} />
+            <div className="skeleton" style={{ height: 66 }} />
+          </div>
+        }
+      >
+      {items !== null && items.length === 0 && !error ? (
         <div className="empty">
           <p className="h3">No notes yet</p>
           <p className="small">
@@ -91,7 +96,7 @@ export default function NotesPanel({ notebookId }: { notebookId: number }) {
         </div>
       ) : (
         <div className="rows">
-          {items.map((item) => (
+          {(items ?? []).map((item) => (
             <button
               key={item.id}
               type="button"
@@ -113,6 +118,7 @@ export default function NotesPanel({ notebookId }: { notebookId: number }) {
           ))}
         </div>
       )}
+      </SkeletonSwap>
     </div>
   );
 }

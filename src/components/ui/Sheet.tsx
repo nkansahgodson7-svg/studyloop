@@ -41,11 +41,14 @@ const CLOSE_MS = 260;
 
 export function SheetProvider({
   children,
-  pageRef
+  pageRef,
+  routeKey
 }: {
   children: ReactNode;
   /** The page layer that steps back behind an open sheet (kept separate from tab bar/toasts). */
   pageRef?: RefObject<HTMLElement | null>;
+  /** Changes on a route commit; an open sheet must not survive into the next screen. */
+  routeKey?: string;
 }) {
   const [node, setNode] = useState<ReactNode | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -162,6 +165,15 @@ export function SheetProvider({
       setNode(null);
     }, CLOSE_MS);
   }, [clearDragVars, updateDragMode]);
+
+  // A sheet belongs to the screen that opened it. Close it before the next
+  // route paints so it cannot sit over (or block) the incoming transition.
+  const previousRoute = useRef(routeKey);
+  useLayoutEffect(() => {
+    if (previousRoute.current === routeKey) return;
+    previousRoute.current = routeKey;
+    if (isOpenRef.current) close();
+  }, [close, routeKey]);
 
   // Step the page layer back while the sheet is open, and let it follow the
   // drag/settle state. Only `.view` is transformed; the tab bar and toasts are

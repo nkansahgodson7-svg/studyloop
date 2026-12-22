@@ -13,8 +13,8 @@ let lastAnimatedNavId = 0;
 /** When that navigation's entry animation started (performance.now()). */
 let lastAnimatedAt = 0;
 
-/** Matches the longest entry animation in globals.css (.screen--push-in). */
-const ENTRY_MS = 300;
+/** Matches `--dur-2` in globals.css, the shared route-transition duration. */
+const ENTRY_MS = 220;
 
 export function ScreenSection({
   className = "",
@@ -27,7 +27,14 @@ export function ScreenSection({
 } & React.HTMLAttributes<HTMLElement>) {
   const { dir, id } = useNavTransition();
   const [entry, setEntry] = useState<{ cls: string; delayMs: number }>(() => {
-    const cls = dir === "push" ? "screen--push-in" : dir === "fade" ? "screen--fade-in" : "";
+    const cls =
+      dir === "push"
+        ? "screen--push-in"
+        : dir === "pop"
+          ? "screen--pop-in"
+          : dir === "fade"
+            ? "screen--fade-in"
+            : "";
     if (!cls) return { cls: "", delayMs: 0 };
     if (id !== lastAnimatedNavId) return { cls, delayMs: 0 };
     // The page replacing this navigation's loading screen mid-slide picks the
@@ -49,6 +56,7 @@ export function ScreenSection({
       className={`screen ${className} ${entry.cls}`}
       style={{
         zIndex: dir === "push" || dir === "fade" ? 2 : 1,
+        // Pop slides the outgoing page over this one, so it stays underneath.
         ...(entry.delayMs ? { animationDelay: `${Math.round(entry.delayMs)}ms` } : null)
       }}
       onAnimationEnd={(event) => {
