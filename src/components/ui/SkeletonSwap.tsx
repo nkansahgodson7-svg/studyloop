@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /** Matches `--dur-2` in globals.css: the skeleton/content crossfade. */
 const SWAP_MS = 220;
@@ -25,7 +25,9 @@ export function SkeletonSwap({
   const hadSkeleton = useRef(loading);
   const [leaving, setLeaving] = useState(false);
 
-  useEffect(() => {
+  // Layout effect so the crossfade classes are committed before the first paint
+  // after loading flips; a passive effect paints one stale full-opacity frame.
+  useLayoutEffect(() => {
     if (loading) {
       hadSkeleton.current = true;
       setLeaving(false);

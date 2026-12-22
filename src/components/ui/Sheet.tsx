@@ -89,6 +89,7 @@ export function SheetProvider({
     const root = rootRef.current;
     root?.style.removeProperty("--sheet-drag");
     root?.style.removeProperty("--sheet-progress");
+    root?.parentElement?.style.removeProperty("--sheet-progress");
     pageRef?.current?.style.removeProperty("--sheet-progress");
   }, [pageRef]);
 
@@ -293,6 +294,8 @@ export function SheetProvider({
       const progress = Math.min(1, dy / Math.max(1, current.height));
       root.style.setProperty("--sheet-drag", `${dy}px`);
       root.style.setProperty("--sheet-progress", String(progress));
+      // The tab bar is a sibling of the page, so share progress on the shell.
+      root.parentElement?.style.setProperty("--sheet-progress", String(progress));
       const page = pageRef?.current;
       page?.style.setProperty("--sheet-progress", String(progress));
     };

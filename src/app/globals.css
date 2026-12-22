@@ -178,20 +178,41 @@ picture {
   transition: transform 260ms var(--ease-out);
 }
 
+/* Black dim painted over the page itself while a sheet is open. It animates
+   opacity only, in step with the page transform below. */
+.view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms var(--ease-out);
+}
+
 /* The page layer steps back behind an open sheet. Only the page transforms:
    the tab bar and toasts live outside `.view`, so they never move or jump.
    While a sheet stack owns the shell, the page sits above the near-black scrim
    (so its own paper background and rounded corners stay legible) and below the
-   sheet panel, and stops receiving pointer events. */
+   sheet panel, and stops receiving pointer events. The radius stays on the
+   layer until it unmounts, so closing does not square the corners early. */
 .view.is-sheet-layer {
   z-index: 55;
   pointer-events: none;
+  border-radius: 28px;
 }
 
 .view.is-sheet-stacked {
   transform: translate3d(0, -2%, 0) scale(0.92);
   border-radius: 28px;
   transition: transform 340ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.view.is-sheet-stacked::after {
+  opacity: 0.45;
+  transition: opacity 340ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .view.is-sheet-dragging {
@@ -201,8 +222,18 @@ picture {
   border-radius: calc(28px * (1 - var(--sheet-progress, 0)));
 }
 
+.view.is-sheet-dragging::after {
+  opacity: calc(0.45 * (1 - var(--sheet-progress, 0)));
+  transition: none;
+}
+
 .view.is-sheet-settling {
   transition: transform 180ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.view.is-sheet-settling::after {
+  opacity: 0.45;
+  transition: opacity 180ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .screen {
@@ -2628,7 +2659,7 @@ picture {
   left: 12px;
   right: 12px;
   bottom: calc(10px + env(safe-area-inset-bottom));
-  z-index: 40;
+  z-index: 56;
   grid-template-columns: repeat(4, 1fr);
   height: 64px;
   padding: 6px;
@@ -2638,6 +2669,22 @@ picture {
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: var(--shadow-float);
+  transition: opacity 260ms var(--ease-out);
+}
+
+.shell:has(.sheet-root.is-open) .tabbar {
+  opacity: 0;
+  transition: opacity 340ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.shell:has(.sheet-root.is-dragging) .tabbar {
+  opacity: var(--sheet-progress, 0);
+  transition: none;
+}
+
+.shell:has(.sheet-root.is-settling) .tabbar {
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .tabbar.is-visible {
@@ -2767,12 +2814,23 @@ picture {
 /* Destination skeleton shown when a route change outlasts the ghost delay.
    It sits above the outgoing screen and absorbs taps (inert blocks its own
    controls) so a tap cannot hit a hidden link from the previous page; the tab
-   bar stays above it at z-index 40. */
+   bar stays above it. When the real page arrives, the ghost fades over it
+   without sliding the old screen back in. */
 .screen--ghost {
   z-index: 5;
 }
 
+.screen--ghost.is-leaving {
+  animation: fadeOut var(--dur-2) var(--ease-out) both;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .screen--ghost.is-leaving {
+    animation: none;
+    opacity: 0;
+  }
+
   .nav-progress.is-active .nav-progress__bar {
     animation: none;
     width: 100%;
@@ -3587,6 +3645,7 @@ picture {
     scroll-behavior: auto !important;
   }
 
+  .view.is-sheet-layer,
   .view.is-sheet-stacked,
   .view.is-sheet-dragging {
     transform: none;

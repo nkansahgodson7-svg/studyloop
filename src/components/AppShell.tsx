@@ -110,17 +110,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     rootPath(pendingTarget) !== rootPath(pathname);
 
   useEffect(() => {
-    if (!ghostEligible || pendingTarget === null) {
-      setGhostPath(null);
-      return;
-    }
+    if (!ghostEligible || pendingTarget === null) return;
     const target = pendingTarget;
     const timer = setTimeout(() => setGhostPath(target), GHOST_DELAY_MS);
     return () => clearTimeout(timer);
   }, [ghostEligible, pendingTarget]);
 
   const showGhost =
-    ghostPath !== null && rootPath(ghostPath) !== rootPath(pathname);
+    ghostPath !== null && ghostEligible && rootPath(ghostPath) !== rootPath(pathname);
+
+  // Keep a shown ghost mounted for the fade-out, then drop it.
+  useEffect(() => {
+    if (ghostPath === null || showGhost) return;
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = setTimeout(() => setGhostPath(null), reduced ? 0 : EXIT_DURATION.fade);
+    return () => clearTimeout(timer);
+  }, [ghostPath, showGhost]);
 
   useLayoutEffect(() => {
     ghostWasShown.current = showGhost;
@@ -155,7 +162,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   }}
                 />
               ) : null}
-              {showGhost ? <RouteSkeleton path={ghostPath} /> : null}
+              {ghostPath !== null ? (
+                <RouteSkeleton path={ghostPath} leaving={!showGhost} />
+              ) : null}
             </main>
             <TabBar />
           </ToastProvider>
