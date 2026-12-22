@@ -61,6 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const ghostWasShown = useRef(false);
   const { pending, pendingTarget } = useOptimisticNavigation();
   const viewRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLElement | null>(null);
   const [nav, setNav] = useState<NavState>({ key: null, dir: "none", id: 0, exit: null });
   const [ghostPath, setGhostPath] = useState<string | null>(null);
 
@@ -133,9 +134,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <span className="sr-only" role="status" aria-live="polite">
           {pending && pendingTarget ? `Opening ${titleFor(pendingTarget)}` : ""}
         </span>
-        <SheetProvider>
+        <SheetProvider pageRef={pageRef}>
           <ToastProvider>
-            <main className="view">
+            <main className="view" ref={pageRef}>
               <div ref={viewRef}>{children}</div>
               {exit !== null ? (
                 <div

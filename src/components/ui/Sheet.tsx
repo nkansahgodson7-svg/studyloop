@@ -5,9 +5,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
-  type ReactNode
+  type ReactNode,
+  type RefObject
 } from "react";
 import { Icon } from "@/components/ui/icons";
 
@@ -22,60 +24,153 @@ export function useSheet(): SheetApi {
   return useContext(SheetContext);
 }
 
-export function SheetProvider({ children }: { children: ReactNode }) {
+type DragMode = "none" | "dragging" | "settling";
+
+/** How far down (as a fraction of the sheet height) counts as a close. */
+const CLOSE_FRACTION = 0.25;
+/** Minimum travel before a slow drag counts as "far enough". */
+const CLOSE_MIN_PX = 72;
+/** Downward velocity in px/ms that closes even after a short drag. */
+const FLICK_VELOCITY = 0.55;
+/** Time without a move after which the release is no longer a flick. */
+const FLICK_WINDOW_MS = 120;
+/** Settle-back duration; matches the `.is-settling` rules in globals.css. */
+const SETTLE_MS = 180;
+/** Closing animation duration; matches the base `.sheet-panel` rules. */
+const CLOSE_MS = 260;
+
+export function SheetProvider({
+  children,
+  pageRef
+}: {
+  children: ReactNode;
+  /** The page layer that steps back behind an open sheet (kept separate from tab bar/toasts). */
+  pageRef?: RefObject<HTMLElement | null>;
+}) {
   const [node, setNode] = useState<ReactNode | null>(null);
   const [isOpen, setIsOpen] = useState(false);
+  const [dragMode, setDragMode] = useState<DragMode>("none");
+  const isOpenRef = useRef(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openFrame = useRef<number | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragModeRef = useRef<DragMode>("none");
 
-  const open = useCallback((next: ReactNode) => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-    if (isOpen) {
-      setNode(next);
-      return;
-    }
-    lastFocused.current = document.activeElement as HTMLElement | null;
-    setNode(next);
-    setTabHelper();
+  const updateDragMode = useCallback((next: DragMode) => {
+    dragModeRef.current = next;
+    setDragMode(next);
   }, []);
 
-  function setTabHelper() {
-    const firstPaint = () => {
-      void rootRef.current?.offsetWidth;
-      setIsOpen(true);
-      requestAnimationFrame(() => {
-        const panel = rootRef.current?.querySelector<HTMLElement>(".sheet-panel");
-        if (!panel) return;
-        // Checked in priority order: a selector list would return whichever
-        // match comes first in the DOM, which is the header's close button.
-        const priorities = [
-          'input:not([type="file"]):not([type="hidden"]), textarea',
-          ".kind.is-selected, .kind",
-          // Confirm sheets land on Close, never on their destructive button.
-          "button"
-        ];
-        let target: HTMLElement | null = null;
-        for (const selector of priorities) {
-          target = panel.querySelector<HTMLElement>(selector);
-          if (target) break;
-        }
-        if (target) target.focus({ preventScroll: true });
+  const focusFirstControl = useCallback(() => {
+    const panel = rootRef.current?.querySelector<HTMLElement>(".sheet-panel");
+    if (!panel) return;
+    // Checked in priority order: a selector list would return whichever
+    // match comes first in the DOM, which is the header's close button.
+    const priorities = [
+      'input:not([type="file"]):not([type="hidden"]), textarea',
+      ".kind.is-selected, .kind",
+      // Confirm sheets land on Close, never on their destructive button.
+      "button"
+    ];
+    let target: HTMLElement | null = null;
+    for (const selector of priorities) {
+      target = panel.querySelector<HTMLElement>(selector);
+      if (target) break;
+    }
+    if (target) target.focus({ preventScroll: true });
+  }, []);
+
+  const clearDragVars = useCallback(() => {
+    const root = rootRef.current;
+    root?.style.removeProperty("--sheet-drag");
+    root?.style.removeProperty("--sheet-progress");
+    pageRef?.current?.style.removeProperty("--sheet-progress");
+  }, [pageRef]);
+
+  const open = useCallback(
+    (next: ReactNode) => {
+      if (closeTimer.current) {
+        clearTimeout(closeTimer.current);
+        closeTimer.current = null;
+      }
+      // A sheet opened from inside another sheet replaces the content but
+      // keeps the focus saved from the element that opened the stack.
+      if (isOpenRef.current) {
+        setNode(next);
+        requestAnimationFrame(focusFirstControl);
+        return;
+      }
+      if (openFrame.current !== null) {
+        cancelAnimationFrame(openFrame.current);
+        openFrame.current = null;
+      }
+      isOpenRef.current = true;
+      lastFocused.current = document.activeElement as HTMLElement | null;
+      updateDragMode("none");
+      clearDragVars();
+      setNode(next);
+      openFrame.current = requestAnimationFrame(() => {
+        openFrame.current = null;
+        if (!isOpenRef.current) return;
+        void rootRef.current?.offsetWidth;
+        setIsOpen(true);
+        openFrame.current = requestAnimationFrame(() => {
+          openFrame.current = null;
+          focusFirstControl();
+        });
       });
-    };
-    requestAnimationFrame(firstPaint);
-  }
+    },
+    [clearDragVars, focusFirstControl, updateDragMode]
+  );
 
   const close = useCallback(() => {
+    if (openFrame.current !== null) {
+      cancelAnimationFrame(openFrame.current);
+      openFrame.current = null;
+    }
+    if (settleTimer.current) {
+      clearTimeout(settleTimer.current);
+      settleTimer.current = null;
+    }
+    isOpenRef.current = false;
+    updateDragMode("none");
+    clearDragVars();
     setIsOpen(false);
     const focused = lastFocused.current;
     if (focused && typeof focused.focus === "function") focused.focus({ preventScroll: true });
     lastFocused.current = null;
-    closeTimer.current = setTimeout(() => setNode(null), 320);
-  }, []);
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      setNode(null);
+    }, CLOSE_MS);
+  }, [clearDragVars, updateDragMode]);
+
+  // Step the page layer back while the sheet is open, and let it follow the
+  // drag/settle state. Only `.view` is transformed; the tab bar and toasts are
+  // siblings inside `.shell`, so they never move or jump.
+  useLayoutEffect(() => {
+    const page = pageRef?.current;
+    if (!page) return;
+    if (!isOpen) {
+      page.classList.remove("is-sheet-stacked", "is-sheet-dragging", "is-sheet-settling");
+      return;
+    }
+    page.classList.add("is-sheet-stacked");
+    page.classList.toggle("is-sheet-dragging", dragMode === "dragging");
+    page.classList.toggle("is-sheet-settling", dragMode === "settling");
+  }, [dragMode, isOpen, pageRef]);
+
+  useEffect(
+    () => () => {
+      const page = pageRef?.current;
+      page?.classList.remove("is-sheet-stacked", "is-sheet-dragging", "is-sheet-settling");
+      page?.style.removeProperty("--sheet-progress");
+    },
+    [pageRef]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -108,9 +203,243 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [isOpen, close]);
 
+  // Drag to dismiss: the handle, the header, or pulling down from a sheet body
+  // that is scrolled to the top. The panel and the page behind share one
+  // progress value so they travel together under the finger.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+
+    interface DragState {
+      panel: HTMLElement;
+      startX: number;
+      startY: number;
+      lastY: number;
+      lastTime: number;
+      velocity: number;
+      dy: number;
+      height: number;
+      dragging: boolean;
+      pointerId: number | null;
+      touchId: number | null;
+    }
+
+    let drag: DragState | null = null;
+
+    const drawerIsDesktop = (panel: HTMLElement) =>
+      panel.classList.contains("chat-drawer-panel") &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(min-width: 900px)").matches;
+
+    const eligiblePanel = (target: EventTarget | null): HTMLElement | null => {
+      if (!(target instanceof Element)) return null;
+      const panel = root.querySelector<HTMLElement>(".sheet-panel");
+      if (!panel) return null;
+      // The desktop chat drawer is a side panel, not a bottom sheet: no
+      // vertical drag gesture, and its X transition stays intact.
+      if (drawerIsDesktop(panel)) return null;
+      if (target.closest(".sheet__grab")) return panel;
+      if (target.closest(".sheet__head") && !target.closest("button, a, input, textarea, select")) {
+        return panel;
+      }
+      const body = target.closest(".sheet__body");
+      if (body && body.scrollTop <= 0) return panel;
+      return null;
+    };
+
+    const applyDrag = (current: DragState, rawY: number) => {
+      const dy = Math.max(0, rawY - current.startY);
+      current.dy = dy;
+      const progress = Math.min(1, dy / Math.max(1, current.height));
+      root.style.setProperty("--sheet-drag", `${dy}px`);
+      root.style.setProperty("--sheet-progress", String(progress));
+      const page = pageRef?.current;
+      page?.style.setProperty("--sheet-progress", String(progress));
+    };
+
+    const beginDrag = (current: DragState) => {
+      if (current.dragging) return;
+      current.dragging = true;
+      current.height = current.panel.getBoundingClientRect().height || window.innerHeight * 0.5;
+      if (settleTimer.current) {
+        clearTimeout(settleTimer.current);
+        settleTimer.current = null;
+      }
+      updateDragMode("dragging");
+    };
+
+    const finishDrag = (current: DragState, cancelled: boolean) => {
+      if (!current.dragging) {
+        drag = null;
+        return;
+      }
+      const now = performance.now();
+      const distanceThreshold = Math.max(CLOSE_MIN_PX, current.height * CLOSE_FRACTION);
+      const flicked = now - current.lastTime < FLICK_WINDOW_MS && current.velocity > FLICK_VELOCITY;
+      const farEnough = current.dy > distanceThreshold;
+      drag = null;
+      if (cancelled || (!farEnough && !flicked)) {
+        // Settle back to the fully open position in 180ms.
+        clearDragVars();
+        updateDragMode("settling");
+        if (settleTimer.current) clearTimeout(settleTimer.current);
+        settleTimer.current = setTimeout(() => {
+          settleTimer.current = null;
+          if (dragModeRef.current === "settling") updateDragMode("none");
+        }, SETTLE_MS);
+        return;
+      }
+      // Let the close animation start from the dragged position: open and
+      // dragging classes drop in the same commit, so the panel travels from
+      // the finger's position to off-screen in 260ms.
+      close();
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      if (event.button !== 0 || drag) return;
+      const panel = eligiblePanel(event.target);
+      if (!panel) return;
+      const now = performance.now();
+      drag = {
+        panel,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastY: event.clientY,
+        lastTime: now,
+        velocity: 0,
+        dy: 0,
+        height: panel.getBoundingClientRect().height || 1,
+        dragging: false,
+        pointerId: event.pointerId,
+        touchId: null
+      };
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.dragging) {
+        if (dy < -8 && Math.abs(dy) >= Math.abs(dx)) {
+          drag = null;
+          return;
+        }
+        if (dy < 6 || Math.abs(dx) > Math.abs(dy)) return;
+        beginDrag(drag);
+      }
+      event.preventDefault();
+      const now = performance.now();
+      const dt = now - drag.lastTime;
+      if (dt > 0) {
+        const sample = (event.clientY - drag.lastY) / dt;
+        drag.velocity = sample > 0 ? sample * 0.7 + drag.velocity * 0.3 : sample;
+      }
+      drag.lastY = event.clientY;
+      drag.lastTime = now;
+      applyDrag(drag, event.clientY);
+    };
+
+    const onPointerEnd = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const current = drag;
+      finishDrag(current, event.type === "pointercancel");
+    };
+
+    const findTouch = (touchList: TouchList, id: number | null): Touch | null => {
+      for (let index = 0; index < touchList.length; index += 1) {
+        const touch = touchList[index];
+        if (touch && (id === null || touch.identifier === id)) return touch;
+      }
+      return null;
+    };
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (drag) return;
+      const touch = event.changedTouches[0] ?? event.touches[0];
+      if (!touch) return;
+      const panel = eligiblePanel(event.target);
+      if (!panel) return;
+      const now = performance.now();
+      drag = {
+        panel,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastY: touch.clientY,
+        lastTime: now,
+        velocity: 0,
+        dy: 0,
+        height: panel.getBoundingClientRect().height || 1,
+        dragging: false,
+        pointerId: null,
+        touchId: touch.identifier
+      };
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      if (!drag || drag.touchId === null) return;
+      const touch = findTouch(event.touches, drag.touchId) ?? findTouch(event.changedTouches, drag.touchId);
+      if (!touch) return;
+      const dx = touch.clientX - drag.startX;
+      const dy = touch.clientY - drag.startY;
+      if (!drag.dragging) {
+        // Let the body scroll up/down normally until the gesture is clearly a
+        // downward pull from the top.
+        if (dy < 6 || Math.abs(dx) > Math.abs(dy)) {
+          if (dy < -6 || Math.abs(dx) > 8) drag = null;
+          return;
+        }
+        if (event.cancelable) event.preventDefault();
+        beginDrag(drag);
+      }
+      if (event.cancelable) event.preventDefault();
+      const now = performance.now();
+      const dt = now - drag.lastTime;
+      if (dt > 0) {
+        const sample = (touch.clientY - drag.lastY) / dt;
+        drag.velocity = sample > 0 ? sample * 0.7 + drag.velocity * 0.3 : sample;
+      }
+      drag.lastY = touch.clientY;
+      drag.lastTime = now;
+      applyDrag(drag, touch.clientY);
+    };
+
+    const onTouchEnd = (event: TouchEvent) => {
+      if (!drag || drag.touchId === null) return;
+      if (!findTouch(event.changedTouches, drag.touchId)) return;
+      const current = drag;
+      finishDrag(current, event.type === "touchcancel");
+    };
+
+    root.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+    root.addEventListener("touchstart", onTouchStart, { passive: true });
+    root.addEventListener("touchmove", onTouchMove, { passive: false });
+    root.addEventListener("touchend", onTouchEnd, { passive: true });
+    root.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      root.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      root.removeEventListener("touchstart", onTouchStart);
+      root.removeEventListener("touchmove", onTouchMove);
+      root.removeEventListener("touchend", onTouchEnd);
+      root.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [clearDragVars, close, pageRef, updateDragMode]);
+
   return (
     <SheetContext.Provider value={{ open, close }}>
-      <div ref={rootRef} className={`sheet-root ${isOpen ? "is-open" : ""}`}>
+      <div
+        ref={rootRef}
+        className={`sheet-root${isOpen ? " is-open" : ""}${
+          dragMode === "dragging" ? " is-dragging" : dragMode === "settling" ? " is-settling" : ""
+        }`}
+      >
         {node !== null ? (
           <>
             <div className="sheet-scrim" onClick={close} />
