@@ -78,7 +78,7 @@ export default function ChangePasswordPage() {
             this is required before you continue.
           </p>
         </div>
-        <form className="auth__form" onSubmit={handleSubmit} noValidate>
+        <form className="auth__form" method="post" onSubmit={handleSubmit} noValidate>
           <div className="field">
             <label className="label" htmlFor="current-password">
               Current password

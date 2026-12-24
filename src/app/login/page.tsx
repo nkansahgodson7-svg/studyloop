@@ -83,7 +83,7 @@ export default function LoginPage() {
             Turn your own notes into grounded answers, flashcards, and a daily review loop.
           </p>
         </div>
-        <form className="auth__form" onSubmit={handleSubmit} noValidate>
+        <form className="auth__form" method="post" onSubmit={handleSubmit} noValidate>
           <div className="field">
             <label className="label" htmlFor="email">
               Email
