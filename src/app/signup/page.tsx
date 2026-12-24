@@ -80,7 +80,7 @@ export default function SignupPage() {
             Create your account and turn your own notes into answers, flashcards, and a daily review loop.
           </p>
         </div>
-        <form className="auth__form" onSubmit={handleSubmit} noValidate>
+        <form className="auth__form" method="post" onSubmit={handleSubmit} noValidate>
           <div className="field">
             <label className="label" htmlFor="invite-code">
               Invite code
